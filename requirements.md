@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Document version | 1.3 (status LED on GPIO21, pairing gesture confirmed) |
+| Document version | 1.4 (all power saving removed: CPU, radio, BLE link, advertising) |
 | Date | 2026-12-02 |
 | Target hardware | ESP32 dev board with ESP-WROOM-32 module, USB-C |
 | Target hosts (keyboard users) | Windows 10/11, Linux (BlueZ) |
@@ -22,7 +22,7 @@ The product is a two-key Bluetooth Low Energy keyboard.
 - Each button has its own toggle switch. When the switch is ON, the button works in **double-tap mode**: one physical press makes the keyboard send two taps of its key, with a random pause of 200–400 ms between them.
 - Two LEDs show which buttons are in double-tap mode.
 - The keyboard pairs with Windows and Linux computers as a standard BLE HID keyboard, with no drivers.
-- The board is powered through its USB-C connector. There is no battery.
+- The board is powered through its USB-C connector. There is no battery, so the firmware never trades responsiveness or link quality for lower power consumption (NFR-12).
 
 ---
 
@@ -38,7 +38,8 @@ The product is a two-key Bluetooth Low Energy keyboard.
 ### 2.2 Power
 
 - 5 V through the board's USB-C connector, from a charger, a power bank or a computer USB port.
-- No battery, no sleep modes, no power optimisation.
+- No battery. Power consumption is not a design goal and is not limited in any way. Every power-saving feature of the chip, the framework and the libraries MUST be off (NFR-12). The device runs at full CPU speed and full radio activity all the time.
+- Power banks: some power banks switch off when the load current is low. The ESP32 with the radio active and no sleep draws enough current (typically 80–130 mA) for most power banks, but a power bank that still switches off is a host-side issue, not a firmware defect.
 
 ### 2.3 Pin map
 
@@ -64,7 +65,7 @@ All inputs use the internal pull-up and are **active LOW**. All outputs are **ac
 
 ### 2.5 Electrical limits
 
-- Current per LED output pin: 10 mA maximum (set by the series resistor).
+- Current per LED output pin: 10 mA maximum (set by the series resistor). This limit protects the GPIO and is not a power-saving measure, so it stays.
 
 ---
 
@@ -76,10 +77,11 @@ All inputs use the internal pull-up and are **active LOW**. All outputs are **ac
 - **FR-02** The advertised device name MUST be `DotaKeypad`, and the manufacturer string MUST be `DIY`. Both are set in `config.h`. The name is at most 29 characters.
 - **FR-03** Pairing MUST use "Just Works" security (no passkey). Bonding keys MUST be stored in non-volatile memory, so a paired host reconnects automatically after the device restarts.
 - **FR-04** After a disconnect, the device MUST start advertising again and accept a reconnection from a bonded host with no user action.
-- **FR-05** The firmware MUST set the BLE transmit power explicitly to the maximum, +9 dBm, for advertising and for connections. With HijelHID_BLEKeyboard this is `setTxPower(8)`. Reason: on an earlier project the user saw connection failures at the default power level.
+- **FR-05** The firmware MUST set the BLE transmit power explicitly to the maximum, +9 dBm, for advertising, scan response and every connection, and MUST NOT lower it at any time. With HijelHID_BLEKeyboard this is `setTxPower(8)`. Reason: on an earlier project the user saw connection failures at the default power level.
 - **FR-06** While no host is connected **and** authenticated, key events MUST be dropped, not queued. The LEDs MUST keep working (FR-41).
 - **FR-07** On disconnect, the firmware MUST cancel any running double-tap sequence and release all keys, so no key is stuck when the host reconnects.
 - **FR-08** Pairing reset: if `BTN_1` and `BTN_2` are both held at power-up or reset, and stay held for `PAIRING_RESET_HOLD_MS` = 3000 ms, the firmware MUST clear all stored bonds and enter pairing mode (FR-43): it advertises and accepts a new host. `LED_STATUS` switches to the fast blink as soon as the 3 s are reached, as confirmation. No key events are sent for buttons that are already held at boot: each such button produces key events only after it has been released once. If either button is released before 3 s, the device starts normally and keeps its bonds.
+- **FR-09** Connection parameters: on every connection, and again whenever the host applies slower values (at most 3 times per connection, so a host that refuses does not cause an endless loop), the device MUST request the fastest link: connection interval 7.5 ms (min = max = 6 units), slave (peripheral) latency 0, supervision timeout 3000 ms. The device MUST NOT request a longer interval or a non-zero latency at any time, including after idle periods (NFR-04, NFR-12). The host decides the final values. The firmware logs them (FR-60).
 
 ### 3.2 Key mapping
 
@@ -122,8 +124,9 @@ All inputs use the internal pull-up and are **active LOW**. All outputs are **ac
 ### 3.7 Diagnostics and test tools
 
 - **FR-60** The firmware MUST log to the serial port (UART0, 115200 baud). The log MUST include:
-  - at boot: firmware version, chip model and revision, BLE MAC address, TX power setting;
+  - at boot: firmware version, chip model and revision, CPU frequency, BLE MAC address, TX power setting;
   - BLE events: advertising, connected, authenticated, disconnected;
+  - the connection parameters in use (interval, latency, supervision timeout): at connect and at every update;
   - every key event, with a millisecond timestamp, the key, down or up, and the mode;
   - every debounced switch change.
 
@@ -143,7 +146,11 @@ All inputs use the internal pull-up and are **active LOW**. All outputs are **ac
 - **NFR-01 Responsiveness.** The firmware MUST hand the HID report to the BLE stack within 5 ms of a debounced press or release edge. End-to-end latency also depends on the BLE connection interval.
 - **NFR-02 Timing accuracy.** On the device (firmware timestamps in the log), tap hold and tap-to-tap interval MUST be within ±5 ms of their target. On the host (`tools/keytest.html`), every double-tap interval MUST be in [185, 415] ms. The wider range allows for BLE connection-interval jitter.
 - **NFR-03 Non-blocking design.** The input, debounce and sequencer path MUST NOT use `delay()` or busy waits. Use `millis()`-based state machines, FreeRTOS timers or tasks. Inputs MUST be sampled at least every 2 ms.
-- **NFR-04 First press after idle.** HijelHID_BLEKeyboard reduces radio activity after 5 s without key events. A press after a long idle period MUST NOT be lost. The double-tap interval of the first sequence after idle MUST still meet NFR-02. If it does not, the plan MUST add a workaround and document it.
+- **NFR-04 No idle slowdown.** The BLE link MUST stay at the parameters of FR-09 no matter how long the keyboard is idle. HijelHID_BLEKeyboard's idle radio power saving (after 5 s without key events it requests slave latency 4 and an interval of at least 15 ms) MUST be disabled. The library has no public API or overridable define for this (see 7.3), so the plan MUST pick one of these, in this order:
+  1. Use a fork of HijelHID_BLEKeyboard, pinned to a commit, where the idle power saving is removed (the idle timer never sends the idle parameter request). Keep the patch minimal and describe it in the plan.
+  2. Use fallback 1 of section 7.4 (HID directly on NimBLE-Arduino), where the firmware controls the connection parameters itself.
+
+  Sending fake or empty key reports to keep the library "busy" MUST NOT be used. A press after any idle period MUST NOT be lost, and its double-tap interval MUST meet NFR-02.
 - **NFR-05 Reliability.** 8 hours of continuous connection with periodic use: no resets, no stuck keys, no lost or duplicated presses. The task watchdog stays enabled.
 - **NFR-06 Reconnect.** After the board is power-cycled, a bonded host MUST reconnect within 10 s with no user action.
 - **NFR-07 Configuration.** All pins, timings (`DEBOUNCE_MS`, `TAP_HOLD_MS`, `DOUBLE_GAP_MIN_MS`, `DOUBLE_GAP_MAX_MS`, `PAIRING_RESET_HOLD_MS`, status LED blink periods), the device name, the manufacturer, the TX power level and the log level MUST be in `include/config.h`.
@@ -151,6 +158,13 @@ All inputs use the internal pull-up and are **active LOW**. All outputs are **ac
 - **NFR-09 Build quality.** `pio run -e esp32dev` and `pio test -e native` MUST pass. Project code MUST compile without warnings with `-Wall -Wextra`.
 - **NFR-10 Reproducibility.** Versions of the platform and all libraries MUST be pinned in `platformio.ini`.
 - **NFR-11 Radio.** Wi-Fi MUST stay off. Only BLE is used.
+- **NFR-12 No power saving.** The firmware MUST NOT use any power-saving feature:
+  - The CPU runs at 240 MHz all the time (`setCpuFrequencyMhz(240)` at boot, checked with `getCpuFrequencyMhz()` and logged, FR-60).
+  - No ESP-IDF power management: `esp_pm_configure()` MUST NOT be called, so there is no dynamic frequency scaling and no automatic light sleep.
+  - No light sleep and no deep sleep: `esp_light_sleep_start()`, `esp_deep_sleep_start()`, and the library's `beforeSleep()` and `afterWake()` MUST NOT be used.
+  - Bluetooth controller modem sleep MUST be off. The plan MUST check the framework's `sdkconfig` (`CONFIG_BTDM_CTRL_MODEM_SLEEP`, `CONFIG_BT_CTRL_MODEM_SLEEP`). If it is on, turn it off with pioarduino `custom_sdkconfig` in `platformio.ini`, and record the result in the plan.
+  - BLE link at full rate all the time (FR-09, NFR-04). TX power at the maximum all the time (FR-05).
+  - Advertising MUST run continuously while no host is connected, with no timeout and no switch to slow advertising. The advertising interval SHOULD be 20–30 ms. If the HID library does not allow setting it, set it through `NimBLEDevice::getAdvertising()` after `begin()`, or record in the plan why it cannot be set.
 
 ---
 
@@ -174,18 +188,19 @@ Run every test on **Windows 11** and on **Linux**, unless a test names one OS. U
 | AT-12 | FR-40–FR-42, FR-06 | Host Bluetooth off. Toggle both switches several times. Reset the board with each switch in each position. | LEDs follow the switches within 50 ms in every case. No crash. |
 | AT-13 | FR-07, FR-36 | Switch 1 OFF. Hold `BTN_1`, turn host Bluetooth off, release, turn Bluetooth on, wait for reconnect. | No stuck key. Typing works normally. |
 | AT-14 | FR-51, FR-52 | Switches OFF. 100 quick taps on `BTN_1`. | Exactly 100 × `1`. |
-| AT-15 | NFR-04 | Switch 1 ON. Leave the keyboard idle for 30 s, then press `BTN_1` once. Repeat 10 times. | Each press gives exactly `11`. Each interval in [185, 415] ms. |
+| AT-15 | NFR-04, FR-09 | Switch 1 ON. Leave the keyboard idle for 30 s, then press `BTN_1` once. Repeat 10 times. Watch the serial log. | Each press gives exactly `11`. Each interval in [185, 415] ms. The log shows no connection parameter change during idle, and latency stays 0. |
 | AT-16 | FR-08, FR-43 | Hold both buttons while plugging in the board, for 3 s, then release. | `LED_STATUS` switches to the fast blink at 3 s. No `1` or `2` is typed. The previously paired host can no longer connect until it pairs again; after pairing the LED is steady on. |
 | AT-17 | FR-05 | Board 5 m from the host with one interior wall between them. 100 presses in double-tap mode. | Exactly 200 characters, no disconnects. |
 | AT-18 | NFR-05 | Keep connected for 8 h, run AT-04 and AT-06 at the start and the end. | No reset (uptime in the log). Both tests pass. |
 | AT-19 | FR-60 | Read the serial log during AT-01 to AT-06. | Boot banner and every BLE, key and switch event are logged with timestamps. |
 | AT-20 | FR-43 | Start with no bonds; pair; turn host Bluetooth off; turn it on again. Hold both buttons at power-up for 1 s only, then release. | Fast blink before pairing; steady on after pairing; slow blink while the host is off; steady on after reconnect. The 1 s hold starts the device normally with its bond kept. `LED_BOARD` mirrors `LED_STATUS` throughout. |
+| AT-21 | NFR-12, FR-09 | Read the serial log at boot and after connecting on Windows 11 and on Linux. Leave the keyboard idle for 5 min. | CPU frequency 240 MHz. Latency 0 for the whole run. The interval logged is the one the host granted (7.5 ms if the host accepts the request); it does not grow during idle. No sleep is logged. |
 
 ---
 
 ## 6. Out of scope
 
-- Battery power, sleep modes, power optimisation.
+- Battery power, battery level reporting, sleep modes and any power optimisation. These are not just left out: they are forbidden (NFR-12).
 - Wi-Fi, OTA updates, configuration through an app or a web page.
 - Changing keys or timings at runtime.
 - Connections to several hosts at the same time.
@@ -227,17 +242,19 @@ Run every test on **Windows 11** and on **Linux**, unless a test names one OS. U
 - `setSecurityMode(HIDSecurity::JustWorks)` is called before `begin()`. Just Works is the default.
 - `setTxPower(level)`: level 1 = −12 dBm … 8 = +9 dBm. The default is 8. Set it explicitly anyway (FR-05).
 - `press(key)`, `release(key)`, `releaseAll()`. `tap()` has built-in delays: do not use it in the non-blocking sequencer.
+- `setConnIntervalMs(ms)`: sets the requested active connection interval, 7.5–1000 ms, default 7.5 ms. Call before `begin()`. There is no public API for latency or supervision timeout.
 - `isPaired()` becomes true only after authentication. Use it as the "ready to send" signal. `isConnected()` can be true before encryption completes, and the first report can then be lost.
 - `clearBonds()`, `isBonded()`.
 - Key constants `KEY_1` and `KEY_2` (`src/BLEHIDKeys.h`).
-- After 5 s without key events, the library reduces the radio duty cycle and restores it on the next key press (see NFR-04). `getIdleTime()` is available.
+- Idle radio power saving (from the library header): after `HID_IDLE_THRESHOLD_MS` = 5000 ms without key events, the library asks the host for slave latency up to `HID_IDLE_LATENCY` = 4 and an interval of at least 15 ms. On the next key press it asks for the active parameters again (7.5 ms, latency 0, 3000 ms timeout) and retries up to 3 times. The host can take several seconds to apply them. There is no public API to turn this off, and the header says these defines cannot be overridden from a sketch. NFR-04 requires removing this behaviour. `getIdleTime()` is read-only.
+- `beforeSleep()`, `afterWake()`, `setAfterWakeTimeout()`, `setAfterWakeSettle()`: sleep support, MUST NOT be used (NFR-12).
 - On Windows, the HID descriptor is cached. After a change to the descriptor or the name, remove the device in Windows and pair it again.
 
 ### 7.4 First task: library spike
 
-Before the main implementation, build a minimal sketch with HijelHID_BLEKeyboard on this board. Check that it pairs with Windows and Linux and types `1`. If it fails, the fallback order is:
+Before the main implementation, build a minimal sketch with HijelHID_BLEKeyboard on this board. Check that it pairs with Windows and Linux and types `1`. Also check the power items: read back the CPU frequency, check modem sleep in the framework `sdkconfig`, and log the connection parameters each host grants with and without the idle power saving patch (NFR-04, NFR-12). If it fails, the fallback order is:
 
-1. Build the HID keyboard directly on NimBLE-Arduino 2.x (`NimBLEHIDDevice`). Set TX power with `NimBLEDevice::setPower(9)` (dBm).
+1. Build the HID keyboard directly on NimBLE-Arduino 2.x (`NimBLEHIDDevice`). Set TX power with `NimBLEDevice::setPower(9)` (dBm). Request the FR-09 parameters with `NimBLEServer::updateConnParams(handle, 6, 6, 0, 300)` after each connection.
 2. Use T-vK/ESP32-BLE-Keyboard with a fix for Arduino-ESP32 3.x. Set TX power with `esp_ble_tx_power_set(..., ESP_PWR_LVL_P9)` for DEFAULT, ADV and each connection handle, after the connection is up.
 
 Record the result in the plan.
@@ -253,6 +270,7 @@ lib/keypad_core/          plain C++, no Arduino.h
     led_logic.*           FR-41..FR-43
     boot_gesture.*        FR-08
     interfaces.h          Clock, Random, HidSink (keyDown, keyUp, releaseAll)
+lib/HijelHID_BLEKeyboard/ only if the fork is vendored instead of pinned by Git URL (NFR-04)
 src/main.cpp              setup/loop, pin I/O, wiring of modules
 src/ble_hid_sink.*        HidSink over HijelHID; drops events while !isPaired()
 src/log.*                 non-blocking serial log, FR-60
@@ -272,7 +290,7 @@ tools/keytest.html        FR-61
 
 | ID | Decision |
 |---|---|
-| D1 | Power from USB-C only. No battery, no sleep modes. |
+| D1 | Power from USB-C only. No battery. All power saving is off: full CPU speed, no sleep, no modem sleep, no idle link slowdown, maximum TX power (NFR-12). |
 | D2 | Single mode mirrors the physical button (press and release). Double-tap mode starts on press and ignores the release. |
 | D3 | A new press of the same button during its sequence is ignored, not queued. |
 | D4 | The double-tap interval is measured from key-down to key-down. Each tap is held for 40 ms. |
@@ -285,6 +303,7 @@ tools/keytest.html        FR-61
 | D11 | Device name: `DotaKeypad`. |
 | D12 | Bluetooth status LED is an external LED on GPIO21: fast blink in pairing mode, slow blink while waiting for a bonded host, steady on when connected. The on-board LED mirrors it. |
 | D13 | Pairing reset: both buttons held for 3 s at power-up clear all bonds and enter pairing mode. |
+| D14 | HijelHID_BLEKeyboard's idle power saving is removed, by a pinned fork or by the NimBLE fallback (NFR-04). The BLE link always requests 7.5 ms, latency 0 (FR-09). |
 
 ### 8.2 Open questions (defaults apply until answered)
 
