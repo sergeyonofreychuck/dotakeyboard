@@ -1,0 +1,303 @@
+# BLE Two-Key Keypad: Firmware Requirements
+
+| | |
+|---|---|
+| Document version | 1.3 (status LED on GPIO21, pairing gesture confirmed) |
+| Date | 2026-12-02 |
+| Target hardware | ESP32 dev board with ESP-WROOM-32 module, USB-C |
+| Target hosts (keyboard users) | Windows 10/11, Linux (BlueZ) |
+| Development host | macOS (Apple Silicon or Intel) |
+| Intended use | Input for GitHub Spec Kit (`/speckit-specify`, `/speckit-plan`) and Claude Code |
+
+Keywords **MUST**, **SHOULD** and **MAY** have their usual RFC 2119 meaning.
+Each requirement has an ID (FR-*, NFR-*, AT-*). Keep these IDs in the spec, the plan, the tasks and the code comments.
+
+---
+
+## 1. Purpose and scope
+
+The product is a two-key Bluetooth Low Energy keyboard.
+
+- Button 1 types the character `1`, button 2 types `2`.
+- Each button has its own toggle switch. When the switch is ON, the button works in **double-tap mode**: one physical press makes the keyboard send two taps of its key, with a random pause of 200–400 ms between them.
+- Two LEDs show which buttons are in double-tap mode.
+- The keyboard pairs with Windows and Linux computers as a standard BLE HID keyboard, with no drivers.
+- The board is powered through its USB-C connector. There is no battery.
+
+---
+
+## 2. Hardware
+
+### 2.1 Board
+
+- Generic ESP32 development board with an **ESP-WROOM-32** module (classic ESP32, Bluetooth 4.2 BR/EDR + BLE).
+- USB-C connector with an on-board USB-UART bridge (CH340 or CP2102), used for flashing and serial logs.
+- On-board blue LED "D2" on GPIO2, and BOOT and EN buttons. The board will usually sit in an enclosure, so the Bluetooth status LED is an external LED (GPIO21).
+- PlatformIO board ID: `esp32dev`.
+
+### 2.2 Power
+
+- 5 V through the board's USB-C connector, from a charger, a power bank or a computer USB port.
+- No battery, no sleep modes, no power optimisation.
+
+### 2.3 Pin map
+
+All inputs use the internal pull-up and are **active LOW**. All outputs are **active HIGH**.
+
+| Signal | GPIO | Direction | Wiring | Active state |
+|---|---|---|---|---|
+| `BTN_1` | 32 | Input | Momentary push button between GPIO and GND | LOW = pressed |
+| `BTN_2` | 33 | Input | Momentary push button between GPIO and GND | LOW = pressed |
+| `SW_DOUBLE_1` | 25 | Input | SPST toggle switch between GPIO and GND | LOW (closed) = double-tap mode ON for key `1` |
+| `SW_DOUBLE_2` | 26 | Input | SPST toggle switch between GPIO and GND | LOW (closed) = double-tap mode ON for key `2` |
+| `LED_DOUBLE_1` | 18 | Output | GPIO → 330 Ω–1 kΩ resistor → LED anode, LED cathode → GND | HIGH = LED on = double-tap mode ON for key `1` |
+| `LED_DOUBLE_2` | 19 | Output | GPIO → 330 Ω–1 kΩ resistor → LED anode, LED cathode → GND | HIGH = LED on = double-tap mode ON for key `2` |
+| `LED_STATUS` | 21 | Output | GPIO → 330 Ω–1 kΩ resistor → LED anode, LED cathode → GND | HIGH = LED on (Bluetooth status, FR-43) |
+| `LED_BOARD` | 2 | Output | On-board LED "D2", no external wiring | HIGH = LED on (mirrors `LED_STATUS`) |
+
+### 2.4 Pins that must not be used
+
+- GPIO 0, 5, 12, 15: strapping pins. GPIO12 pulled high at reset breaks boot. GPIO2 is a strapping pin too but is allowed as the on-board LED output.
+- GPIO 6–11: connected to the SPI flash.
+- GPIO 1 and 3: UART0, used for flashing and logs.
+- GPIO 34–39 for buttons or switches: input-only pins without internal pull-ups.
+
+### 2.5 Electrical limits
+
+- Current per LED output pin: 10 mA maximum (set by the series resistor).
+
+---
+
+## 3. Functional requirements
+
+### 3.1 Bluetooth and HID
+
+- **FR-01** The device MUST act as a BLE HID keyboard (HID over GATT) and pair with Windows 10/11 and Linux (BlueZ) with no drivers.
+- **FR-02** The advertised device name MUST be `DotaKeypad`, and the manufacturer string MUST be `DIY`. Both are set in `config.h`. The name is at most 29 characters.
+- **FR-03** Pairing MUST use "Just Works" security (no passkey). Bonding keys MUST be stored in non-volatile memory, so a paired host reconnects automatically after the device restarts.
+- **FR-04** After a disconnect, the device MUST start advertising again and accept a reconnection from a bonded host with no user action.
+- **FR-05** The firmware MUST set the BLE transmit power explicitly to the maximum, +9 dBm, for advertising and for connections. With HijelHID_BLEKeyboard this is `setTxPower(8)`. Reason: on an earlier project the user saw connection failures at the default power level.
+- **FR-06** While no host is connected **and** authenticated, key events MUST be dropped, not queued. The LEDs MUST keep working (FR-41).
+- **FR-07** On disconnect, the firmware MUST cancel any running double-tap sequence and release all keys, so no key is stuck when the host reconnects.
+- **FR-08** Pairing reset: if `BTN_1` and `BTN_2` are both held at power-up or reset, and stay held for `PAIRING_RESET_HOLD_MS` = 3000 ms, the firmware MUST clear all stored bonds and enter pairing mode (FR-43): it advertises and accepts a new host. `LED_STATUS` switches to the fast blink as soon as the 3 s are reached, as confirmation. No key events are sent for buttons that are already held at boot: each such button produces key events only after it has been released once. If either button is released before 3 s, the device starts normally and keeps its bonds.
+
+### 3.2 Key mapping
+
+- **FR-10** `BTN_1` MUST send HID usage 0x1E (Keyboard `1` and `!`, top row). `BTN_2` MUST send HID usage 0x1F (Keyboard `2` and `@`, top row). No modifiers. Numeric keypad keys MUST NOT be used.
+- **FR-11** The two buttons MUST work independently, in any combination of states and modes. Example: `1` is held in single mode while `2` runs a double-tap sequence. The HID input report always carries every key that is currently down.
+
+### 3.3 Single mode (switch OFF)
+
+- **FR-20** In single mode the key MUST mirror the physical button. A debounced press sends key-down, and a debounced release sends key-up. The host sees the key held for as long as the button is held. The host OS's own autorepeat applies. The firmware MUST NOT generate repeats itself.
+- **FR-21** If the button's switch turns ON while its key is held in single mode, the firmware MUST send key-up at once. That held press MUST NOT start a double-tap sequence. The new mode applies from the next press.
+
+### 3.4 Double-tap mode (switch ON)
+
+- **FR-30** In double-tap mode, a debounced **press edge** MUST start a double-tap sequence at once: tap 1, wait, tap 2. The sequence does not wait for the button to be released.
+- **FR-31** Each tap is key-down, then hold for `TAP_HOLD_MS` = 40 ms, then key-up. The value is set in `config.h`.
+- **FR-32** The interval from the key-down of tap 1 to the key-down of tap 2 MUST be a uniformly distributed random integer number of milliseconds in [`DOUBLE_GAP_MIN_MS`, `DOUBLE_GAP_MAX_MS`] = [200, 400], inclusive. A new value is drawn for every sequence from the hardware random number generator (`esp_random()`). Both limits are set in `config.h`.
+- **FR-33** Holding or releasing the button MUST NOT affect a running sequence. Double-tap mode has no repeat: one press gives exactly two taps.
+- **FR-34** A new press of the **same** button while its sequence is running MUST be ignored, not queued. A press of the other button is processed normally.
+- **FR-35** If the switch turns OFF while a sequence is running, the sequence MUST finish (both taps are sent). A press that started in double-tap mode never produces a single-mode key-down, even if the button is still held afterwards. The new mode applies from the next press.
+- **FR-36** If the BLE link drops during a sequence, the sequence MUST be cancelled and all keys released (FR-07).
+
+### 3.5 Mode switches and LEDs
+
+- **FR-40** The switches MUST be read continuously, with the same debounce as the buttons (FR-51). A change MUST take effect within 50 ms.
+- **FR-41** `LED_DOUBLE_n` MUST be HIGH while `SW_DOUBLE_n` is ON (double-tap mode) and LOW otherwise. It MUST follow a debounced switch change within 50 ms. This MUST work regardless of the BLE state: before pairing, while advertising, while connected and while disconnected.
+- **FR-42** At boot, the firmware MUST drive all LED outputs (`LED_DOUBLE_1`, `LED_DOUBLE_2`, `LED_STATUS`, `LED_BOARD`) LOW first. It then sets the mode LEDs from the switch states once the inputs are read. A wrong LED state MUST NOT be visible for more than 50 ms.
+- **FR-43** `LED_STATUS` MUST show the Bluetooth state:
+  - **pairing mode** (no bonded host stored, for example on first start or after FR-08): fast blink at 4 Hz (125 ms on, 125 ms off);
+  - **waiting for a bonded host** (advertising, or connected but not yet authenticated, with at least one bond stored): slow blink at 1 Hz (500 ms on, 500 ms off);
+  - **connected and authenticated** (`isPaired()` true): steady on.
+
+  `LED_BOARD` MUST mirror `LED_STATUS`. Blink timings are set in `config.h`. The pattern MUST change within 100 ms of a state change.
+
+### 3.6 Inputs
+
+- **FR-50** Buttons and switches use `INPUT_PULLUP`. LOW means pressed or ON.
+- **FR-51** Debounce: a new input state is accepted only after the input has been stable for `DEBOUNCE_MS` = 25 ms. The value is set in `config.h` and applies to buttons and switches.
+- **FR-52** Glitches shorter than `DEBOUNCE_MS` MUST NOT produce key events or LED changes.
+
+### 3.7 Diagnostics and test tools
+
+- **FR-60** The firmware MUST log to the serial port (UART0, 115200 baud). The log MUST include:
+  - at boot: firmware version, chip model and revision, BLE MAC address, TX power setting;
+  - BLE events: advertising, connected, authenticated, disconnected;
+  - every key event, with a millisecond timestamp, the key, down or up, and the mode;
+  - every debounced switch change.
+
+  The log level is set at compile time (build flag), INFO by default. Logging MUST NOT block the input path.
+- **FR-61** The repository MUST contain `tools/keytest.html`: one self-contained HTML file with no external dependencies, for measuring timing on the host. It MUST:
+  - record `keydown` and `keyup` events for keys `1` and `2` with `performance.now()` timestamps;
+  - show an event table: time, key, down or up, hold duration, interval since the previous key-down of the same key;
+  - mark OS autorepeat events (`event.repeat`) and leave them out of the statistics;
+  - show min, max, mean and standard deviation of the intervals between key-downs of the same key that are under 1000 ms apart, separately for `1` and `2`;
+  - have a Clear button;
+  - work in current Chrome, Firefox and Edge on Windows and Linux, and in Safari and Chrome on macOS (used for quick checks during development).
+
+---
+
+## 4. Non-functional requirements
+
+- **NFR-01 Responsiveness.** The firmware MUST hand the HID report to the BLE stack within 5 ms of a debounced press or release edge. End-to-end latency also depends on the BLE connection interval.
+- **NFR-02 Timing accuracy.** On the device (firmware timestamps in the log), tap hold and tap-to-tap interval MUST be within ±5 ms of their target. On the host (`tools/keytest.html`), every double-tap interval MUST be in [185, 415] ms. The wider range allows for BLE connection-interval jitter.
+- **NFR-03 Non-blocking design.** The input, debounce and sequencer path MUST NOT use `delay()` or busy waits. Use `millis()`-based state machines, FreeRTOS timers or tasks. Inputs MUST be sampled at least every 2 ms.
+- **NFR-04 First press after idle.** HijelHID_BLEKeyboard reduces radio activity after 5 s without key events. A press after a long idle period MUST NOT be lost. The double-tap interval of the first sequence after idle MUST still meet NFR-02. If it does not, the plan MUST add a workaround and document it.
+- **NFR-05 Reliability.** 8 hours of continuous connection with periodic use: no resets, no stuck keys, no lost or duplicated presses. The task watchdog stays enabled.
+- **NFR-06 Reconnect.** After the board is power-cycled, a bonded host MUST reconnect within 10 s with no user action.
+- **NFR-07 Configuration.** All pins, timings (`DEBOUNCE_MS`, `TAP_HOLD_MS`, `DOUBLE_GAP_MIN_MS`, `DOUBLE_GAP_MAX_MS`, `PAIRING_RESET_HOLD_MS`, status LED blink periods), the device name, the manufacturer, the TX power level and the log level MUST be in `include/config.h`.
+- **NFR-08 Testable logic.** Debouncing, the single/double-tap state machine, the sequencer and the LED logic MUST be plain C++ with no Arduino or BLE dependencies. The clock, random source and HID output are passed in as interfaces. Unity unit tests in a PlatformIO `native` environment MUST cover FR-08 (gesture timing and the held-at-boot rule), FR-11, FR-20–FR-36, FR-41, FR-43 (pattern selection) and FR-51–FR-52.
+- **NFR-09 Build quality.** `pio run -e esp32dev` and `pio test -e native` MUST pass. Project code MUST compile without warnings with `-Wall -Wextra`.
+- **NFR-10 Reproducibility.** Versions of the platform and all libraries MUST be pinned in `platformio.ini`.
+- **NFR-11 Radio.** Wi-Fi MUST stay off. Only BLE is used.
+
+---
+
+## 5. Acceptance tests
+
+Run every test on **Windows 11** and on **Linux**, unless a test names one OS. Use `tools/keytest.html` in a browser for timing, and a plain text editor for character counts.
+
+| ID | Covers | Procedure | Pass criteria |
+|---|---|---|---|
+| AT-01 | FR-01–FR-03 | Windows 11: Settings → Bluetooth & devices → Add device → Bluetooth → `DotaKeypad`. | Pairs with no passkey and shows as a keyboard. `LED_STATUS` stays on. |
+| AT-02 | FR-01–FR-03 | Linux: `bluetoothctl` → `scan on`, `pair`, `trust`, `connect`. | Pairs and connects. Key presses reach a text editor. |
+| AT-03 | FR-04, NFR-06 | Power-cycle the board while the host is on. | Reconnects within 10 s. The first press after reconnect works. |
+| AT-04 | FR-20 | Switches OFF. Tap `BTN_1` 20 times, then `BTN_2` 20 times. | Exactly 20 × `1` and 20 × `2`. |
+| AT-05 | FR-20 | Switch 1 OFF. Hold `BTN_1` for 2 s, then release. | Host autorepeat `1111…` while held; it stops at release. |
+| AT-06 | FR-30–FR-32, NFR-02 | Switch 1 ON. Press `BTN_1` 50 times, at least 1 s apart. | Exactly 100 × `1`. In keytest, all 50 intervals in [185, 415] ms, min < 250 ms, max > 350 ms, standard deviation > 30 ms. Hold durations 40 ± 15 ms. |
+| AT-07 | FR-33 | Switch 1 ON. Hold `BTN_1` for 3 s. | Exactly `11`, no autorepeat. |
+| AT-08 | FR-34 | Switch 1 ON. Press `BTN_1` twice within 150 ms. | Exactly `11`. |
+| AT-09 | FR-11 | Switch 2 OFF, switch 1 ON. Hold `BTN_2`, and while it repeats, press `BTN_1`. Release everything. | A pair of `1` appears among the `2`s. No key stays down after release. |
+| AT-10 | FR-21, FR-41 | Switch 1 OFF. Hold `BTN_1`; while it repeats, turn switch 1 ON. | Autorepeat stops at once. `LED_DOUBLE_1` turns on. |
+| AT-11 | FR-35 | Switch 1 ON. Press and hold `BTN_1`, turn switch 1 OFF within 100 ms, keep holding for 2 s. | Exactly `11`, no autorepeat. |
+| AT-12 | FR-40–FR-42, FR-06 | Host Bluetooth off. Toggle both switches several times. Reset the board with each switch in each position. | LEDs follow the switches within 50 ms in every case. No crash. |
+| AT-13 | FR-07, FR-36 | Switch 1 OFF. Hold `BTN_1`, turn host Bluetooth off, release, turn Bluetooth on, wait for reconnect. | No stuck key. Typing works normally. |
+| AT-14 | FR-51, FR-52 | Switches OFF. 100 quick taps on `BTN_1`. | Exactly 100 × `1`. |
+| AT-15 | NFR-04 | Switch 1 ON. Leave the keyboard idle for 30 s, then press `BTN_1` once. Repeat 10 times. | Each press gives exactly `11`. Each interval in [185, 415] ms. |
+| AT-16 | FR-08, FR-43 | Hold both buttons while plugging in the board, for 3 s, then release. | `LED_STATUS` switches to the fast blink at 3 s. No `1` or `2` is typed. The previously paired host can no longer connect until it pairs again; after pairing the LED is steady on. |
+| AT-17 | FR-05 | Board 5 m from the host with one interior wall between them. 100 presses in double-tap mode. | Exactly 200 characters, no disconnects. |
+| AT-18 | NFR-05 | Keep connected for 8 h, run AT-04 and AT-06 at the start and the end. | No reset (uptime in the log). Both tests pass. |
+| AT-19 | FR-60 | Read the serial log during AT-01 to AT-06. | Boot banner and every BLE, key and switch event are logged with timestamps. |
+| AT-20 | FR-43 | Start with no bonds; pair; turn host Bluetooth off; turn it on again. Hold both buttons at power-up for 1 s only, then release. | Fast blink before pairing; steady on after pairing; slow blink while the host is off; steady on after reconnect. The 1 s hold starts the device normally with its bond kept. `LED_BOARD` mirrors `LED_STATUS` throughout. |
+
+---
+
+## 6. Out of scope
+
+- Battery power, sleep modes, power optimisation.
+- Wi-Fi, OTA updates, configuration through an app or a web page.
+- Changing keys or timings at runtime.
+- Connections to several hosts at the same time.
+- Testing on macOS, iOS and Android. They may work, but they are not tested.
+- Bluetooth Classic HID.
+- Numeric keypad keys. Keyboard layouts where the top-row keys do not type `1` and `2` (for example French AZERTY, where they type `&` and `é`).
+
+---
+
+## 7. Technical constraints (input for `/speckit-plan`)
+
+### 7.1 Toolchain
+
+- PlatformIO through the **pioarduino** platform, which provides Arduino-ESP32 3.x. The official `platform = espressif32` provides only Arduino-ESP32 2.x and MUST NOT be used.
+- Pinned platform:
+
+  ```ini
+  platform = https://github.com/pioarduino/platform-espressif32/releases/download/55.03.39/platform-espressif32.zip
+  ; = Arduino-ESP32 3.3.9, ESP-IDF 5.5.4
+  ```
+
+- `board = esp32dev`, `framework = arduino`, `monitor_speed = 115200`.
+- `upload_speed = 460800`: the CH340 USB-UART bridge is unreliable on macOS at the default 921600 baud.
+- Development host: macOS (Apple Silicon or Intel), zsh. Build, upload and test commands MUST work there. The serial port is `/dev/cu.usbserial-*` (Apple driver) or `/dev/cu.wchusbserial*` (WCH driver); do not hard-code a port in `platformio.ini`.
+- Native unit tests are compiled with the Apple clang from Xcode Command Line Tools.
+- Acceptance tests (section 5) run on Windows and Linux hosts. The Mac MAY be paired for quick checks during development, but it is not an acceptance host.
+
+### 7.2 Libraries
+
+- **HijelHID_BLEKeyboard** 0.5.0 or newer: <https://github.com/HijelHub/HijelHID_BLEKeyboard>.
+  - Its author tested it with Arduino-ESP32 3.3.7 and NimBLE-Arduino 2.5.0. It requires NimBLE-Arduino 2.3.8 or newer.
+  - Its README lists every ESP32 chip with BLE except ESP32-S2 and ESP32-P4 as supported. The classic ESP32 is not named explicitly.
+- **NimBLE-Arduino** 2.5.x (latest release: 2.5.1): <https://github.com/h2zero/NimBLE-Arduino>.
+- Pin exact versions in `lib_deps`. Use the PlatformIO registry if it resolves under pioarduino. Otherwise use Git URLs pinned to a release tag or commit.
+
+### 7.3 HijelHID_BLEKeyboard API facts (from its README)
+
+- Header `HijelHID_BLEKeyboard.h`, class `HijelHID_BLEKeyboard`, constructor `(deviceName, manufacturer, batteryLevel)`.
+- `setSecurityMode(HIDSecurity::JustWorks)` is called before `begin()`. Just Works is the default.
+- `setTxPower(level)`: level 1 = −12 dBm … 8 = +9 dBm. The default is 8. Set it explicitly anyway (FR-05).
+- `press(key)`, `release(key)`, `releaseAll()`. `tap()` has built-in delays: do not use it in the non-blocking sequencer.
+- `isPaired()` becomes true only after authentication. Use it as the "ready to send" signal. `isConnected()` can be true before encryption completes, and the first report can then be lost.
+- `clearBonds()`, `isBonded()`.
+- Key constants `KEY_1` and `KEY_2` (`src/BLEHIDKeys.h`).
+- After 5 s without key events, the library reduces the radio duty cycle and restores it on the next key press (see NFR-04). `getIdleTime()` is available.
+- On Windows, the HID descriptor is cached. After a change to the descriptor or the name, remove the device in Windows and pair it again.
+
+### 7.4 First task: library spike
+
+Before the main implementation, build a minimal sketch with HijelHID_BLEKeyboard on this board. Check that it pairs with Windows and Linux and types `1`. If it fails, the fallback order is:
+
+1. Build the HID keyboard directly on NimBLE-Arduino 2.x (`NimBLEHIDDevice`). Set TX power with `NimBLEDevice::setPower(9)` (dBm).
+2. Use T-vK/ESP32-BLE-Keyboard with a fix for Arduino-ESP32 3.x. Set TX power with `esp_ble_tx_power_set(..., ESP_PWR_LVL_P9)` for DEFAULT, ADV and each connection handle, after the connection is up.
+
+Record the result in the plan.
+
+### 7.5 Suggested structure
+
+```text
+platformio.ini            envs: esp32dev, native
+include/config.h          pins, timings, names, TX power, log level
+lib/keypad_core/          plain C++, no Arduino.h
+    debouncer.*           FR-50..FR-52
+    key_channel.*         single/double-tap state machine, FR-20..FR-36
+    led_logic.*           FR-41..FR-43
+    boot_gesture.*        FR-08
+    interfaces.h          Clock, Random, HidSink (keyDown, keyUp, releaseAll)
+src/main.cpp              setup/loop, pin I/O, wiring of modules
+src/ble_hid_sink.*        HidSink over HijelHID; drops events while !isPaired()
+src/log.*                 non-blocking serial log, FR-60
+test/test_keypad_core/    Unity tests (env:native)
+tools/keytest.html        FR-61
+```
+
+- Call the HID library from one task only.
+- `[env:native]`: `platform = native`, `test_framework = unity`, and only `lib/keypad_core` is compiled.
+- Build flags for project code: `-Wall -Wextra`. The log level is a build flag.
+
+---
+
+## 8. Decisions and open questions
+
+### 8.1 Decisions (2026-12-02)
+
+| ID | Decision |
+|---|---|
+| D1 | Power from USB-C only. No battery, no sleep modes. |
+| D2 | Single mode mirrors the physical button (press and release). Double-tap mode starts on press and ignores the release. |
+| D3 | A new press of the same button during its sequence is ignored, not queued. |
+| D4 | The double-tap interval is measured from key-down to key-down. Each tap is held for 40 ms. |
+| D5 | BLE TX power is set to the maximum, +9 dBm. |
+| D6 | Top-row digit keys, not keypad keys. |
+| D7 | Hosts: Windows and Linux. |
+| D8 | Mode LEDs are active HIGH, with a series resistor to GND. |
+| D9 | Main library: HijelHID_BLEKeyboard on NimBLE-Arduino 2.x, with Arduino-ESP32 3.x through pioarduino. |
+| D10 | Firmware is developed on macOS (VS Code, pioarduino IDE, Claude Code, Spec Kit with the default `sh` scripts). |
+| D11 | Device name: `DotaKeypad`. |
+| D12 | Bluetooth status LED is an external LED on GPIO21: fast blink in pairing mode, slow blink while waiting for a bonded host, steady on when connected. The on-board LED mirrors it. |
+| D13 | Pairing reset: both buttons held for 3 s at power-up clear all bonds and enter pairing mode. |
+
+### 8.2 Open questions (defaults apply until answered)
+
+| ID | Question | Default |
+|---|---|---|
+| Q4 | Required range? | 5 m through one interior wall (AT-17) |
+
+---
+
+## 9. References
+
+- HijelHID_BLEKeyboard README: <https://github.com/HijelHub/HijelHID_BLEKeyboard>
+- NimBLE-Arduino releases: <https://github.com/h2zero/NimBLE-Arduino/releases>
+- pioarduino platform versions: <https://github.com/sivar2311/platform-espressif32-versions>
+- ESP32 BLE TX power configuration: <https://docs.espressif.com/projects/esp-techpedia/en/latest/esp-friends/advanced-development/performance/modify-tx-power.html>
+- Spec Kit command reference: <https://github.github.io/spec-kit/reference/agentic-sdd.html>
