@@ -1,0 +1,150 @@
+# Data Model: BLE Two-Key Keypad
+
+**Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md)
+
+All entities below live in `lib/keypad_core/` (plain C++, no Arduino/BLE), except where marked
+*device side*. Times are `uint32_t` milliseconds from the injected `Clock`. All comparisons are
+wrap-safe (`now - t >= d`). Configuration names refer to `include/config.h`
+([contracts/config.md](contracts/config.md)).
+
+---
+
+## 1. Debounced input (`Debouncer`): FR-50, FR-51, FR-52
+
+One instance per input: `BTN_1`, `BTN_2`, `SW_DOUBLE_1`, `SW_DOUBLE_2`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `stable` | bool | accepted state (true = pressed / ON = pin LOW) |
+| `candidate` | bool | last raw sample that differs from `stable` |
+| `candidateSince` | ms | when `candidate` was first seen |
+
+**Rules**
+- First sample after boot is accepted as `stable` immediately, with no event. This lets the
+  mode LEDs and the "held at boot" rule act on the first tick (FR-42, FR-08).
+- A raw sample equal to `stable` clears the candidate. A glitch shorter than `DEBOUNCE_MS`
+  therefore leaves no trace (FR-52).
+- A candidate that holds for `DEBOUNCE_MS` (25 ms) becomes `stable` and emits one edge event:
+  `Pressed` or `Released` (FR-51).
+- Also reports `rawPressStart`: the tick at which a new press candidate first appears
+  (used only for the optional link wake, research R9).
+
+## 2. Key channel (`KeyChannel`): FR-10, FR-11, FR-20–FR-36
+
+One per button; `key` ∈ {`KEY_1` = 0x1E, `KEY_2` = 0x1F}. Channels share nothing except the
+`HidSink`, so they are independent (FR-11).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | HID usage | 0x1E or 0x1F |
+| `state` | enum | `Idle`, `SingleHeld`, `Tap1Down`, `Gap`, `Tap2Down`, `WaitRelease` |
+| `t0` | ms | tick at which tap 1 key-down was emitted |
+| `gapMs` | uint16 | drawn per sequence, ∈ [`DOUBLE_GAP_MIN_MS`, `DOUBLE_GAP_MAX_MS`] |
+| `buttonDown` | bool | debounced button state (tracked in every state) |
+
+The **mode** is read from the debounced switch at the moment of a press edge, and whenever
+it changes while in `SingleHeld`.
+
+### State transitions
+
+| From | Event / condition | Action (to `HidSink`) | To |
+|---|---|---|---|
+| *(boot)* | button pressed at first sample | — | `WaitRelease` (FR-08) |
+| *(boot)* | button released at first sample | — | `Idle` |
+| `Idle` | raw press candidate appears, wake enabled | `wake()` (R9, optional) | `Idle` |
+| `Idle` | `Pressed`, mode Single | `keyDown(key)` | `SingleHeld` (FR-20) |
+| `Idle` | `Pressed`, mode Double | `keyDown(key)`; `t0 = now`; `gapMs = draw()` | `Tap1Down` (FR-30, FR-32) |
+| `SingleHeld` | `Released` | `keyUp(key)` | `Idle` (FR-20) |
+| `SingleHeld` | switch → ON (debounced) | `keyUp(key)` | `WaitRelease` (FR-21) |
+| `Tap1Down` | `now − t0 ≥ TAP_HOLD_MS` | `keyUp(key)` | `Gap` (FR-31) |
+| `Gap` | `now − t0 ≥ gapMs` | `keyDown(key)` | `Tap2Down` (FR-32) |
+| `Tap2Down` | `now − t0 ≥ gapMs + TAP_HOLD_MS` | `keyUp(key)` | `buttonDown ? WaitRelease : Idle` (FR-33, FR-35) |
+| `Tap1Down`/`Gap`/`Tap2Down` | `Pressed` / `Released` of this button | — (only `buttonDown` updates) | unchanged (FR-33, FR-34) |
+| `Tap1Down`/`Gap`/`Tap2Down` | switch changes | — | unchanged (FR-35) |
+| `WaitRelease` | `Released` | — | `Idle` |
+| any | **link lost** | cancel; core emits one `releaseAll()` | `buttonDown ? WaitRelease : Idle` (FR-07, FR-36) |
+
+**Invariants** (unit-tested)
+- A press that started in double-tap mode produces exactly 2 key-downs and 2 key-ups, or is
+  cancelled by link loss, and never produces a single-mode key-down (FR-33, FR-35).
+- The channel never emits two key-downs without a key-up between them, so no key is stuck.
+- `TAP_HOLD_MS < DOUBLE_GAP_MIN_MS` (static_assert), so taps never overlap.
+
+## 3. Gap draw (`GapSource`): FR-32
+
+`draw()` returns a uniform integer in `[min, max]` inclusive, using rejection sampling over
+`Random::next()` (32-bit). A new draw happens for every sequence. Unit tests check bounds
+and the distribution (χ² over many draws with a seeded test `Random`), and that both ends of
+the range can come out.
+
+## 4. Mode switch and mode LED: FR-40, FR-41, FR-42
+
+| Field | Type | Meaning |
+|---|---|---|
+| `switchOn[n]` | bool | debounced `SW_DOUBLE_n` (LOW = ON) |
+| `modeLed[n]` | bool | output level for `LED_DOUBLE_n` |
+
+Rule: `modeLed[n] = switchOn[n]` on every tick, in every link state (FR-41). At boot the
+device side drives all four LED pins LOW before the first tick (FR-42). The first tick sets
+the mode LEDs from the first sample, about 1 ms after boot code starts.
+
+## 5. Link state (`LinkState`): FR-06, FR-43
+
+Produced *device side* by the `hid` task, consumed by the core each tick.
+
+| Value | Condition | Status LED |
+|---|---|---|
+| `Pairing` | no bond stored, or the gesture just cleared the bonds | fast blink, 125/125 ms |
+| `Waiting` | ≥ 1 bond stored and not (`connected` ∧ `authenticated`) | slow blink, 500/500 ms |
+| `Ready` | `isPaired()` true | steady on |
+
+- **Link lost** = transition `Ready → (Pairing | Waiting)`. The core reacts once per transition.
+- Key commands are emitted by the core whatever the state. The `hid` task drops them unless
+  `isPaired()` is true at the moment of sending (FR-06). Nothing is queued for later.
+
+## 6. Status LED pattern (`StatusLed`): FR-43
+
+| Field | Type | Meaning |
+|---|---|---|
+| `pattern` | enum | `FastBlink`, `SlowBlink`, `On` |
+| `phaseStart` | ms | tick at which the current pattern started |
+
+Rule: on a pattern change, `phaseStart = now` and the LED goes ON right away, so the change is
+visible within one tick (≤ 100 ms required). Level = `((now − phaseStart) / halfPeriod) % 2 == 0`.
+`LED_BOARD` mirrors `LED_STATUS` (FR-43).
+
+## 7. Boot gesture (`BootGesture`): FR-08
+
+| Field | Type | Meaning |
+|---|---|---|
+| `state` | enum | `Armed`, `Holding`, `Fired`, `Aborted` |
+| `bootTime` | ms | first tick |
+
+| From | Condition | Action | To |
+|---|---|---|---|
+| `Armed` | first sample: both buttons pressed | — | `Holding` |
+| `Armed` | first sample: not both pressed | — | `Aborted` |
+| `Holding` | either button debounced `Released` | — | `Aborted` (bonds kept) |
+| `Holding` | `now − bootTime ≥ PAIRING_RESET_HOLD_MS` | emit `ClearBonds`; force status pattern `FastBlink` | `Fired` |
+
+The gesture never emits key events. The channels are already in `WaitRelease` (§2).
+
+## 8. HID command (core → `hid` task)
+
+| Field | Type | Values |
+|---|---|---|
+| `op` | enum | `KeyDown`, `KeyUp`, `ReleaseAll`, `ClearBonds`, `Wake` |
+| `key` | uint8 | 0x1E / 0x1F (key ops only) |
+| `mode` | enum | `Single`, `Double` (for the log) |
+| `tCore` | ms | core tick time at emission (for the log and NFR-02 checks) |
+
+Carried by a FreeRTOS queue of length 32 *(device side)*. On overflow the command is dropped
+and an ERROR is logged. This should never happen: the worst case is 4 commands per sequence.
+
+## 9. Log record *(device side)*: FR-60
+
+A fixed-size line in a single-consumer ring buffer. Format: [contracts/serial-log.md](contracts/serial-log.md).
+
+## 10. Configuration: NFR-07
+
+Compile-time constants only. Full list: [contracts/config.md](contracts/config.md).

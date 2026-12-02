@@ -1,0 +1,231 @@
+# Phase 0 Research: BLE Two-Key Keypad
+
+**Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md) | **Date**: 2026-12-02
+
+Sources: source code of HijelHID_BLEKeyboard tag `0.6.0` and NimBLE-Arduino tag `2.5.2`
+(cloned and read), and the pioarduino 55.03.39 platform installed on the development Mac
+(`~/.platformio`). Line references are to those upstream files.
+
+---
+
+## R1. HID library: HijelHID_BLEKeyboard, vendored fork with five patches
+
+**Decision**: Use HijelHID_BLEKeyboard **0.6.0** (tag `0.6.0`, commit
+`920dab58a458165cfcec21ce9dbb3f43ee0a2f1c`, 2026-11-04), **vendored** in
+`lib/HijelHID_BLEKeyboard/` with the upstream commit recorded in `UPSTREAM.md` and every change
+kept as a reviewable patch in `lib/HijelHID_BLEKeyboard/patches/`. The patches are P1–P5 below.
+Each one exists because the unmodified library breaks a MUST.
+
+| Patch | Upstream behaviour (file:line in 0.6.0) | Violates | Change |
+|---|---|---|---|
+| **P1 No idle power saving** | `_idleCalloutCb` (`.cpp:178`) asks for latency 4 and ≥ 15 ms after 5 s idle; `_transitionToActive()` then blocks 100 ms (`delay(HID_IDLE_WAKE_PAUSE_MS)`, `.cpp:915`) on the next key. | NFR-04, NFR-12, NFR-03, FR-09 | The idle callout is never created or armed; `_ConnState::Idle` is unreachable. |
+| **P2 Event-driven fast-link policy** | `_checkActiveApplied()` (`.cpp:934`) runs on key events, falls back to **15 ms** and then to the "last good" interval if the host refuses 7.5 ms; `_firstKeyLinkCheck` blocks 100 ms (`.cpp:949`). | FR-09 ("MUST NOT request a longer interval"), NFR-03 | Remove the key-event check, both fallbacks and the blocking wake. Add `onConnParamsUpdate` to the library's server callbacks: if the link is slower than 7.5 ms / latency 0, re-request 6/6/0/300, at most 3 times per connection. Request once after authentication, as upstream does. |
+| **P3 Link-parameter observer** | No way for the sketch to see granted parameters; the library owns `NimBLEServerCallbacks`. | FR-60, FR-09 ("the firmware logs them") | Public `setConnParamsCallback(fn(interval, latency, timeout))`, called from the NimBLE host task after authentication and on every update. |
+| **P4 Non-blocking Windows priming** | `_sendKeyReport()` (`.cpp:1594–1615`): if no report for `HID_WINDOWS_PRIME_MS` = 800 ms, it sends an **all-zero** report, then `delay(50)`, then the real report. | NFR-01 (5 ms), NFR-02 (tap 1 is 50 ms late, so the host interval shrinks to 150–350 ms and AT-06 fails), FR-11 (the zero report briefly releases a key that is held) | Remove the blocking prime. Add a public `wakeLink()` that re-sends the **current, unchanged** report if no report went out for 800 ms (non-destructive, non-blocking). Whether the firmware calls it depends on spike step S5 (see R9). |
+| **P5 Radio at maximum** | `setTxPower(8)` calls `NimBLEDevice::setPower(ESP_PWR_LVL_P9)` (`.cpp:819`). `setPower` takes **dBm**: the enum value 7 is read as 7 dBm and rounded to `ESP_PWR_LVL_P6`, so TX is **+6 dBm** while the log says +9. Advertising interval is 20–40 ms (`setMaxInterval(0x40)`, `.cpp:531`). Advertised preferred connection interval is 20–40 ms (`setPreferredParams(0x10, 0x20)`, `.cpp:528`). | FR-05, NFR-12 | `setTxPower()` calls `NimBLEDevice::setPowerLevel()` with `ESP_PWR_LVL_P9` for `ADV`, `SCAN` and `DEFAULT` (the default covers every connection handle that is not set on its own), and reads it back. Advertising interval max is `0x30` (30 ms). Preferred connection parameters are `0x06–0x06`. |
+
+**Rationale**:
+- requirements NFR-04 sets the order: a pinned fork first, NimBLE direct second. The fork is
+  viable: P1–P5 are small and local, and the library already handles bonding, the HID
+  descriptor, Just Works pairing and the Windows/Linux quirks, which are the risky parts.
+- Vendoring, rather than a Git URL to a personal fork, keeps the patch reviewable in this
+  repo, needs no extra GitHub repository, and is allowed by requirements §7.5. Pinning is
+  satisfied by the recorded upstream commit (NFR-10).
+- `isPaired()` (`.cpp:641`) returns `_authenticated`, which is the correct "ready to send"
+  signal (FR-06). `press()` checks only `_connected` (`.cpp:1042`), so the firmware must apply
+  its own `isPaired()` gate.
+- `clearBonds()` (`.cpp:652`) works while running: it stops advertising, unpairs each peer
+  through GAP (which also drops a live link) and restarts advertising. That is what FR-08
+  needs after `begin()`.
+- `tap()` and `print()` use `delay()` and are never called (NFR-03, requirements §7.3).
+
+**Switch criteria to fallback 1** (HID directly on NimBLE-Arduino `NimBLEHIDDevice`): the spike
+fails to pair or type on Windows 11 or Linux; or any of P1–P5 cannot be made to work in about
+50 changed lines; or a further hidden blocking path is found in the report path. The
+fallback reuses the whole design. Only `src/ble_hid_sink.*` changes, because the core is
+library-agnostic.
+
+**Alternatives considered**:
+- *Unpatched library + application workarounds*: rejected. The idle timer and the 15 ms
+  fallback cannot be turned off from a sketch (compile-time `#define`s inside the `.cpp`), and
+  sending fake reports is forbidden (NFR-04).
+- *Fallback 1 straight away*: technically attractive (full control), but requirements order
+  the fork first. It is kept as the documented plan B.
+- *T-vK/ESP32-BLE-Keyboard (fallback 2)*: Bluedroid-based, unmaintained for Arduino-ESP32
+  3.x. Last resort only.
+
+## R2. NimBLE-Arduino version
+
+**Decision**: `h2zero/NimBLE-Arduino@2.5.2` (tag `2.5.2`, commit `11876a729e29`,
+2026-10-25), pinned exactly in `lib_deps`.
+
+**Rationale**: requirements ask for 2.5.x, and HijelHID 0.6.0 declares support for
+"NimBLE-Arduino 2.3.8 through 2.5.x" (`.h:49`). 2.5.2 is the newest 2.5 patch release. It
+provides everything the design uses: `setPower`/`setPowerLevel`/`getPowerLevel`,
+`NimBLEServer::updateConnParams`, `onConnParamsUpdate(NimBLEConnInfo&)` (fired on
+`BLE_GAP_EVENT_CONN_UPDATE`), and `NimBLEConnInfo::getConnInterval/Latency/Timeout`.
+
+**Alternatives considered**: 2.6.0 (newest). Rejected because it is outside the range the HID
+library supports. Revisit together with a HijelHID upgrade.
+
+## R3. Platform and framework
+
+**Decision**: `platform = https://github.com/pioarduino/platform-espressif32/releases/download/55.03.39/platform-espressif32.zip`,
+`board = esp32dev`, `framework = arduino`, `board_build.f_cpu = 240000000L`,
+`monitor_speed = 115200`, `upload_speed = 460800`, no `upload_port`/`monitor_port`.
+
+**Rationale**: verified. The release URL resolves (HTTP 200), and the platform is installed
+locally as `espressif32 55.03.39` with `framework-arduinoespressif32 3.3.9`. That meets
+HijelHID's requirement of "Arduino Core ≥ 3.3.7". Mandated by requirements §7.1 and
+Constitution "Hardware, Platform and Scope Constraints".
+
+## R4. Bluetooth modem sleep
+
+**Finding**: the precompiled ESP32 `sdkconfig` of Arduino-ESP32 3.3.9 has
+`CONFIG_BTDM_CTRL_MODEM_SLEEP=y`, `CONFIG_BTDM_CTRL_MODEM_SLEEP_MODE_ORIG=y`,
+`CONFIG_BTDM_CTRL_LPCLK_SEL_MAIN_XTAL=y`. **Modem sleep is ON by default.**
+`CONFIG_BT_CTRL_MODEM_SLEEP` does not exist for the classic ESP32. It belongs to the
+newer chips.
+
+**Decision**:
+1. Primary, as requirements require: in `[env:esp32dev]`
+   ```ini
+   custom_sdkconfig =
+       # CONFIG_BTDM_CTRL_MODEM_SLEEP is not set
+   ```
+   pioarduino then rebuilds the Arduino libraries with this setting ("hybrid compile"). The
+   first build is slow and needs network access. Later builds are cached.
+2. Runtime belt-and-braces: after `begin()`, call `esp_bt_sleep_disable()` (`esp_bt.h:582`,
+   valid after `esp_bt_controller_enable()`) and log its result. With modem sleep compiled out
+   it returns `ESP_ERR_NOT_SUPPORTED`, which is the expected success signal. `ESP_OK` means
+   modem sleep was compiled in and has now been disabled at runtime.
+3. Spike step S3 records which of the two the build relies on. If the hybrid compile fails on
+   macOS, step 2 alone is the documented fallback and the reason goes into this file.
+
+## R5. CPU frequency and power management
+
+**Finding**: precompiled `CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=160`. Arduino applies the board
+`f_cpu` at start-up. `CONFIG_PM_ENABLE` is **not set**, so dynamic frequency scaling and
+automatic light sleep cannot run.
+
+**Decision**: `board_build.f_cpu = 240000000L`, plus `setCpuFrequencyMhz(240)` as the first
+statement in `setup()`. Read it back with `getCpuFrequencyMhz()` and log it (NFR-12, FR-60).
+A readback other than 240 is logged at ERROR level. `esp_pm_configure()`, `esp_light_sleep_start()`,
+`esp_deep_sleep_start()`, `beforeSleep()`, `afterWake()` are never referenced. A CI-style
+check in the merge gate greps for them (quickstart §5).
+
+## R6. TX power: verification method
+
+**Decision**: after `begin()`, read `NimBLEDevice::getPowerLevel()` for `ESP_BLE_PWR_TYPE_ADV`,
+`_SCAN` and `_DEFAULT`, and log all three in the boot banner. After authentication, also read
+`esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_CONN_HDL0 + n)` for the connection and log it. Every
+value MUST be `ESP_PWR_LVL_P9` (7). Anything else is an ERROR line. This catches the
+upstream bug (R1/P5) and any future regression.
+
+## R7. Concurrency model
+
+**Decision**: three application FreeRTOS tasks, all on core 1 (NimBLE host and the BT
+controller are on core 0, `CONFIG_BTDM_CTRL_PINNED_TO_CORE=0`). The tick is 1 kHz
+(`CONFIG_FREERTOS_HZ=1000`).
+
+| Task | Prio | Period / trigger | Does | Never does |
+|---|---|---|---|---|
+| `input` | 5 | `vTaskDelayUntil` 1 ms | read 4 inputs, `keypad_core.tick(now, inputs, linkState)`, drive LEDs, push HID commands to the queue (non-blocking) | call the HID library, print, block |
+| `hid` | 6 | queue receive, 10 ms timeout | **only caller of the HID library**: `press`/`release`/`releaseAll`/`clearBonds`/`wakeLink`; gate on `isPaired()` (FR-06); compute `LinkState` from `isConnected()`/`isPaired()`/`isBonded()` and publish it atomically; log BLE transitions | run input logic |
+| `log` | 1 | ring-buffer drain | `Serial.write` of formatted lines | anything time-critical |
+
+- `hid` has the higher priority, so a command posted by `input` goes to the stack in under
+  1 ms (NFR-01). Blocking inside the library (notify retries `vTaskDelay(1)`) delays only
+  `hid`, never input sampling (NFR-03).
+- Log producers (`input`, `hid`, the NimBLE conn-param callback) write to a lock-free
+  single-consumer ring buffer with drop-on-full and a dropped-line counter. They never wait
+  on the UART (FR-60).
+- The task watchdog stays on (`CONFIG_ESP_TASK_WDT_INIT=y`, 5 s, panic). `input` and `hid`
+  subscribe with `esp_task_wdt_add()` and feed it every iteration (NFR-05).
+- The Arduino `loop()` is unused and calls `vTaskDelete(nullptr)`.
+
+**Alternatives considered**: a single `loop()` doing everything. Rejected because any
+library block (P4 residue, notify retries) would stall input sampling and the sequencer.
+
+## R8. Double-tap timing and randomness
+
+**Decision**:
+- The sequencer runs inside `keypad_core` against the injected `Clock`, ticked every 1 ms.
+  The schedule is relative to the tick at which tap 1's key-down is emitted (t0):
+  tap 1 up at t0 + 40, tap 2 down at t0 + gap, tap 2 up at t0 + gap + 40. A deadline fires on
+  the first tick with `now − t0 ≥ offset` (wrap-safe unsigned arithmetic). Worst-case
+  firmware error is 1 tick + task jitter, well under ±5 ms (NFR-02).
+- Gap: uniform integer in [200, 400] using **rejection sampling** over the 32-bit `Random`
+  (reject values ≥ 2³² − (2³² mod 201)), so there is no modulo bias (FR-32). On the device,
+  `Random` wraps `esp_random()`. The hardware RNG is fed by RF noise while BLE is on.
+- The host-side window [185, 415] ms absorbs ±7.5 ms connection-interval quantisation on each
+  key-down.
+
+## R9. Windows "first report after idle" behaviour
+
+**Finding**: upstream primes after 800 ms without a report because "Windows selectively
+suspends idle BLE HID devices … and drops the first packet". That was observed with the
+library's own idle latency. With P1/P2 the link stays at 7.5 ms / latency 0, so it is unknown
+whether Windows 11 still drops the first report.
+
+**Decision**: spike step S5 measures it. On Windows 11, with priming fully off, wait
+1 s / 5 s / 30 s, then press in single mode and in double-tap mode, 20 times each, and count
+characters.
+- **No loss** → the firmware never calls `wakeLink()`. P4 only removes the blocking prime.
+- **Loss** → the core emits `HidSink::wake()` on the **raw** (pre-debounce) press edge of an
+  idle channel. The `hid` task calls `wakeLink()`, which re-sends the unchanged current report
+  about 25 ms (the debounce time) **before** the real key-down. That primes Windows without
+  adding latency or touching held keys. Unit tests cover when `wake()` is emitted.
+
+## R10. Native unit tests on macOS
+
+**Decision**: `[env:native]`: `platform = native`, `test_framework = unity`,
+`build_flags = -std=gnu++17 -Wall -Wextra -Werror`, `lib_ignore = HijelHID_BLEKeyboard,
+NimBLE-Arduino`, `test_build_src = no`. Only `lib/keypad_core` is compiled (requirements §7.5).
+Apple clang from the Xcode Command Line Tools. `keypad_core` has a `library.json` with
+`"platforms": "*"` and its own `-Wall -Wextra -Werror` build flags, so the same warning level
+applies on both targets. The vendored HID library and NimBLE are excluded from
+`-Werror` (NFR-09 covers *project* code). PlatformIO Core 6.2.0 is the verified version on
+the development Mac. The Unity version that PlatformIO resolves on the first run is
+pinned in `platformio.ini` (NFR-10).
+
+## R11. Pairing reset at boot (FR-08)
+
+**Decision**: BLE starts at once on every boot, so NFR-06 is not delayed. `boot_gesture` in the
+core samples both buttons from the first tick. If both read pressed at boot and stay pressed
+(debounced) until boot + 3000 ms, it emits one `ClearBonds` command. The `hid` task calls
+`clearBonds()`, which also unpairs a host that reconnected within those 3 s, and the
+status LED shows *pairing mode* from that tick. A button pressed at boot starts its channel
+in `WaitRelease`, whatever the gesture outcome. If either button is released before
+3000 ms, the gesture aborts and the bonds are kept.
+
+## R12. Diagnostics content source
+
+**Decision**: the library's own log is set to `HIDLogLevel::Off`, because it writes `Serial`
+synchronously from the caller's task. All FR-60 lines are produced by the firmware:
+- boot banner: `FW_VERSION`, `ESP.getChipModel()`, `getChipRevision()`, `getCpuFrequencyMhz()`,
+  `NimBLEDevice::getAddress()`, TX power readback (R6), modem-sleep result (R4);
+- BLE events from `hid`-task state edges: advertising (not connected), connected,
+  authenticated, disconnected;
+- connection parameters from the P3 callback;
+- key events from the `hid` task when the library is called, with `millis()` plus the core's
+  t0 and the mode;
+- switch changes from the core's debounced events.
+
+## Spike plan (requirements §7.4, first task)
+
+| Step | Check | Pass |
+|---|---|---|
+| S1 | Unpatched 0.6.0 + NimBLE 2.5.2 on `esp32dev`: pair with Windows 11 and Linux, type `1` | pairs, types |
+| S2 | CPU readback | 240 MHz |
+| S3 | `custom_sdkconfig` modem sleep off builds on macOS; `esp_bt_sleep_disable()` result | builds; `ESP_ERR_NOT_SUPPORTED` |
+| S4 | TX readback before and after P5 | before: P6 (bug confirmed); after: P9 on ADV/SCAN/DEFAULT/CONN |
+| S5 | Windows first-report loss at latency 0 after 1/5/30 s idle, priming off | decides R9 branch |
+| S6 | Granted parameters per host, with P1+P2 vs unpatched, idle 60 s | patched: no change during idle, latency 0 |
+
+Record the results in this file under "Spike results" and update the Constitution Check in
+`plan.md` if any step changes a decision.
+
+### Spike results
+
+*To be filled in by the spike task.*

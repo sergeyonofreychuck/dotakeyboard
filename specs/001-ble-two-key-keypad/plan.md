@@ -1,0 +1,166 @@
+# Implementation Plan: BLE Two-Key Keypad
+
+**Branch**: `new_power` (spec dir `001-ble-two-key-keypad`) | **Date**: 2026-12-02 | **Spec**: [spec.md](spec.md)
+
+**Input**: Feature specification from `specs/001-ble-two-key-keypad/spec.md`, product source
+`requirements.md` v1.4, constitution v1.0.0.
+
+## Summary
+
+Firmware for an ESP32 (ESP-WROOM-32) two-key BLE HID keyboard. The keys type `1` and `2`.
+Each key has a switchable double-tap mode: one press sends two taps with a uniformly random
+200–400 ms key-down-to-key-down gap. There are mode LEDs and a Bluetooth status LED, and the
+device is USB-powered with every power-saving feature off.
+
+Technical approach:
+- All behaviour (debounce, single/double-tap state machine, sequencer, LEDs, boot pairing
+  reset) is plain C++ in `lib/keypad_core`, unit-tested on macOS.
+- A thin ESP32 layer runs a 1 ms input task. A separate, higher-priority HID task is the only
+  caller of the HID library, and a log task drains a non-blocking ring buffer.
+- BLE HID comes from HijelHID_BLEKeyboard 0.6.0 on NimBLE-Arduino 2.5.2. It is **vendored
+  with five small patches**, because research found that the unmodified library:
+  - slows the link when idle;
+  - falls back to a 15 ms interval;
+  - blocks 50–100 ms in the key path;
+  - transmits at **+6 dBm instead of +9 dBm** because of a unit bug.
+
+  Details in [research.md R1](research.md#r1-hid-library-hijelhid_blekeyboard-vendored-fork-with-five-patches).
+- Bluetooth modem sleep is on in the stock framework build and is turned off through
+  `custom_sdkconfig` (R4).
+
+## Technical Context
+
+**Language/Version**: C++17 (`-std=gnu++17`). GCC (xtensa-esp-elf, from pioarduino) for the
+device, Apple clang for native tests.
+
+**Primary Dependencies**: pioarduino platform 55.03.39 (Arduino-ESP32 3.3.9, ESP-IDF 5.5.4);
+HijelHID_BLEKeyboard 0.6.0 @ `920dab5` (vendored and patched); NimBLE-Arduino 2.5.2.
+
+**Storage**: NVS, used only by NimBLE for bond keys (FR-03). No application data.
+
+**Testing**: Unity through PlatformIO `[env:native]` (`pio test -e native`); manual acceptance
+tests AT-01–AT-21 on Windows 11 and Linux with `tools/keytest.html` and the serial log.
+
+**Target Platform**: ESP32 dev board, `board = esp32dev`, 240 MHz, USB-C 5 V. Hosts: Windows
+10/11, Linux (BlueZ). Development: macOS, zsh.
+
+**Project Type**: Embedded firmware (PlatformIO project) plus one static HTML test tool.
+
+**Performance Goals**: debounced edge → HID report handed to the stack ≤ 5 ms (NFR-01); tap
+hold and gap ±5 ms on the device, gap within [185, 415] ms on the host (NFR-02); input
+sampling every 1 ms (NFR-03, ≤ 2 ms required); LED reaction ≤ 50 ms (mode) and ≤ 100 ms
+(status).
+
+**Constraints**: no blocking in the input path; full power always (240 MHz, no sleep, no
+modem sleep, +9 dBm, 7.5 ms / latency 0, continuous advertising at 20–30 ms); Wi-Fi off; all
+constants in `include/config.h`; every version pinned; `-Wall -Wextra` with zero warnings
+in project code.
+
+**Scale/Scope**: 2 keys, 2 switches, 4 LEDs, 1 host at a time. About 600–900 lines of project
+C++ plus a patch of about 150 lines to the vendored library, and one HTML file.
+
+No NEEDS CLARIFICATION items remain. Every open technical point is decided in
+[research.md](research.md), and the two empirical ones (R4 hybrid build, R9 Windows priming)
+have a defined spike step and a default branch.
+
+## Constitution Check
+
+*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+
+| Principle / gate | How the plan complies | Pre-research | Post-design |
+|---|---|---|---|
+| **I. Requirements Traceability** | Spec, plan, research, data model and contracts use `requirements.md` IDs unchanged. `data-model.md` §2 maps every transition to an FR. Tasks and code comments will carry the IDs. The quickstart maps every AT to a story. Nothing from §6 (out of scope) is planned. | ✅ | ✅ |
+| **II. Hardware-independent, test-covered core** *(non-negotiable)* | `lib/keypad_core` uses only the standard library. `Clock`, `Random`, `HidSink` and `EventLog` are injected ([core-interfaces](contracts/core-interfaces.md)). `src/` holds only pin I/O, tasks, the HID adapter and logging. The Unity coverage list matches NFR-08. A grep gate checks for forbidden includes. | ✅ | ✅ |
+| **III. Non-blocking, deterministic timing** | 1 ms `vTaskDelayUntil` input task; the core is pure state machines with no `delay()`. The HID library is called from one task only, and library blocking is removed (P1, P2, P4) and in any case isolated from input sampling (R7). `esp_random()` with rejection sampling (R8). Logging goes through a ring buffer. | ✅ | ✅ |
+| **IV. Full power, maximum link quality** *(non-negotiable)* | `setCpuFrequencyMhz(240)` plus readback (R5); no PM or sleep APIs (grep gate); modem sleep compiled out and disabled at runtime (R4); +9 dBm with the P5 fix and readback (R6); 7.5/0/3000 requested with no slower fallback (P2); idle saving removed (P1); advertising continuous at 20–30 ms (P5); no fake reports. P4's optional `wakeLink()` resends the *current* report on a real press, so it is not a keep-alive (R9). | ✅ | ✅ |
+| **V. Fail-safe key output** | Commands are dropped unless `isPaired()` (FR-06). `releaseAll` once on link loss, and channels go to `WaitRelease` (FR-07/36). Same-key presses during a sequence are ignored, and mode changes apply from the next press (FR-21/34/35). A button held at boot is ignored until released (FR-08). The core never generates repeats. The task watchdog is on, and `input` and `hid` feed it (R7). | ✅ | ✅ |
+| **VI. Single source of configuration, reproducible builds** | `include/config.h` holds every constant, with `static_assert` guards ([config contract](contracts/config.md)). The platform URL, NimBLE `@2.5.2`, the vendored library's upstream commit and Unity are pinned. `-Wall -Wextra -Werror` on `src/` and `keypad_core`. No runtime configuration. | ✅ | ✅ |
+| **VII. Observable by default** | All FR-60 lines are specified in the [serial-log contract](contracts/serial-log.md), produced without blocking; the `CONN` lines come from the P3 callback. `tools/keytest.html` follows the [keytest contract](contracts/keytest-tool.md). | ✅ | ✅ |
+| **Constraints: pins, toolchain, hosts** | Pin map and forbidden pins come from `config.h` and are checked by `static_assert`. pioarduino 55.03.39 was verified installed. `upload_speed = 460800`, no hard-coded port. Hosts are Windows 11 and Linux. | ✅ | ✅ |
+| **Workflow gate 1: spike first** | Research "Spike plan" S1–S6 is task 1. The results go into research.md and can only narrow the R4 and R9 branches. | ✅ | ✅ |
+| **Workflow gates 4–6: merge and acceptance** | Quickstart §2 (`pio run`, `pio test`), §5 static checks, §4 AT groups on both OSes; Windows re-pair note in the [BLE contract](contracts/ble-hid-device.md). | ✅ | ✅ |
+
+**Result: PASS.** The one deviation from the literal wording of a requirement is recorded in
+Complexity Tracking.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/001-ble-two-key-keypad/
+├── spec.md
+├── plan.md               # this file
+├── research.md           # R1–R12, spike plan and results
+├── data-model.md         # debouncer, key channel state machine, link state, LEDs, gesture
+├── quickstart.md         # build, test, flash, acceptance run, static checks
+├── contracts/
+│   ├── core-interfaces.md
+│   ├── ble-hid-device.md
+│   ├── serial-log.md
+│   ├── config.md
+│   └── keytest-tool.md
+├── checklists/
+│   └── requirements.md
+└── tasks.md              # /speckit-tasks (not created here)
+```
+
+### Source Code (repository root)
+
+```text
+platformio.ini                     # [env:esp32dev], [env:native]; all versions pinned (NFR-10)
+include/
+└── config.h                       # pins, timings, names, radio, log level (NFR-07)
+lib/
+├── keypad_core/                   # plain C++17, no Arduino/BLE (NFR-08, Principle II)
+│   ├── library.json               # platforms "*", -Wall -Wextra -Werror
+│   ├── interfaces.h               # Clock, Random, HidSink, EventLog, Key, Mode, LinkState
+│   ├── debouncer.h/.cpp           # FR-50..FR-52
+│   ├── gap_source.h/.cpp          # FR-32 uniform draw, rejection sampling
+│   ├── key_channel.h/.cpp         # FR-20..FR-36 state machine
+│   ├── led_logic.h/.cpp           # FR-41..FR-43
+│   ├── boot_gesture.h/.cpp        # FR-08
+│   └── keypad.h/.cpp              # composes the above; tick(Inputs, LinkState) → Outputs
+└── HijelHID_BLEKeyboard/          # vendored 0.6.0 @ 920dab5 + patches (NFR-04, research R1)
+    ├── UPSTREAM.md                # upstream URL, tag, commit, patch list
+    ├── patches/                   # P1..P5 as .patch files (reviewable diff vs upstream)
+    ├── library.properties
+    └── src/…
+src/
+├── main.cpp                       # setup(): CPU 240, LEDs LOW, pins, BLE begin, tasks; loop() deletes itself
+├── input_task.h/.cpp              # 1 ms sampling, Keypad::tick, LED writes (NFR-03)
+├── ble_hid_sink.h/.cpp            # HidSink → queue; hid task: sole HID caller, isPaired gate, LinkState
+├── radio.h/.cpp                   # TX readback, modem-sleep disable, conn-param callback wiring (FR-05, NFR-12)
+└── log.h/.cpp                     # ring buffer + log task, FR-60 formats
+test/
+└── test_keypad_core/
+    ├── fakes.h                    # FakeClock, ScriptedRandom, SeededRandom, RecordingSink
+    ├── test_debouncer.cpp         # FR-51, FR-52
+    ├── test_single_mode.cpp       # FR-20, FR-21, FR-11
+    ├── test_double_tap.cpp        # FR-30..FR-36, FR-32 distribution
+    ├── test_leds.cpp              # FR-41, FR-42, FR-43
+    └── test_boot_gesture.cpp      # FR-08
+tools/
+└── keytest.html                   # FR-61
+```
+
+**Structure Decision**: one PlatformIO project, laid out as suggested in requirements §7.5.
+The vendored-library variant is chosen (R1). `radio.*` is split out of `main.cpp` so that all
+NFR-12/FR-05 checks sit in one reviewable file. `[env:native]` compiles only
+`lib/keypad_core` and `test/`.
+
+## Complexity Tracking
+
+| Deviation | Why needed | Simpler alternative rejected because |
+|---|---|---|
+| NFR-04 asks for a fork whose patch is "minimal" and removes the idle power saving. The vendored fork carries **five** patches (P1–P5), not one. | P2 (no 15 ms fallback), P4 (no blocking 50 ms prime) and P5 (TX power +6 → +9 dBm, 20–30 ms advertising) each fix an unmodified-library behaviour that breaks a MUST: FR-09, NFR-01/02 and FR-05 respectively. P3 is needed to log granted parameters (FR-60). Each patch is small and local, and they are kept as separate files. | *Single P1 patch only*: AT-06 would fail (every tap 1 after more than 0.8 s idle is 50 ms late), FR-05 would silently run at +6 dBm, and FR-09 would be broken when a host refuses 7.5 ms. *Fallback 1 (NimBLE direct)*: requirements order the fork first; it remains plan B with explicit switch criteria (R1). |
+| Three FreeRTOS tasks instead of a single `loop()` | The library can block in its report path (notify retries, priming). Isolating it in the `hid` task keeps the 1 ms sampling and sequencer deadlines intact (NFR-03), and gives the "one task calls the library" rule (§7.5) a concrete owner. | *Single loop*: any library block stalls sampling and shifts tap timing. |
+
+## Phase status
+
+- Phase 0 (research): **complete**. See [research.md](research.md). The spike results section
+  will be filled by the first implementation task.
+- Phase 1 (design and contracts): **complete**. See [data-model.md](data-model.md),
+  [contracts/](contracts/), [quickstart.md](quickstart.md). The post-design Constitution
+  Check passes.
+- Phase 2 (tasks): run `/speckit-tasks`.
