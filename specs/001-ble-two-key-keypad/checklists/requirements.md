@@ -1,0 +1,47 @@
+# Specification Quality Checklist: BLE Two-Key Keypad
+
+**Purpose**: Validate specification completeness and quality before proceeding to planning
+**Created**: 2026-12-02
+**Feature**: [spec.md](../spec.md)
+
+## Content Quality
+
+- [x] No implementation details (languages, frameworks, APIs)
+- [x] Focused on user value and business needs
+- [x] Written for non-technical stakeholders
+- [x] All mandatory sections completed
+
+## Requirement Completeness
+
+- [x] No [NEEDS CLARIFICATION] markers remain
+- [x] Requirements are testable and unambiguous
+- [x] Success criteria are measurable
+- [x] Success criteria are technology-agnostic (no implementation details)
+- [x] All acceptance scenarios are defined
+- [x] Edge cases are identified
+- [x] Scope is clearly bounded
+- [x] Dependencies and assumptions identified
+
+## Feature Readiness
+
+- [x] All functional requirements have clear acceptance criteria
+- [x] User scenarios cover primary flows
+- [x] Feature meets measurable outcomes defined in Success Criteria
+- [x] No implementation details leak into specification
+
+## Notes
+
+- Validation pass 1 of 1: all items pass.
+- Coverage check: every FR-*, NFR-* and AT-* ID in `requirements.md` v1.4 appears in the
+  spec (verified mechanically). IDs are kept as in `requirements.md` (e.g. `FR-01`, not
+  `FR-001`) per Constitution Principle I.
+- "No implementation details": library names, function names, GPIO numbers, file layout and
+  toolchain are left to requirements §2 and §7 and the plan. The spec keeps a few product
+  facts that are externally visible or set by the acceptance tests: device name,
+  +9 dBm transmit power, 7.5 ms / zero-latency link request, 115200-baud log, the
+  `tools/keytest.html` deliverable, and BlueZ as the Linux host stack. These are accepted
+  as product requirements, not design choices.
+- NFR-07 to NFR-10 are engineering-quality requirements; they are stated in neutral terms
+  here and made concrete in the plan.
+- Open question Q4 (range) is resolved by its documented default (5 m, one interior wall),
+  so no clarification marker was needed.
