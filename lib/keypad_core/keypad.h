@@ -1,0 +1,50 @@
+// Top-level keypad logic (contracts/core-interfaces.md "Top-level object").
+// Composes the debouncers, the two key channels, the gap source, the status LED and the
+// boot gesture. Plain C++ only (NFR-08, Constitution II).
+#pragma once
+
+#include "debouncer.h"
+#include "interfaces.h"
+#include "key_channel.h"
+
+namespace kp {
+
+struct Inputs {   // raw pin levels already converted: true = active
+    bool btn[2];  // BTN_1, BTN_2          (LOW -> true, FR-50)
+    bool sw[2];   // SW_DOUBLE_1, SW_DOUBLE_2 (LOW -> true)
+};
+
+struct Outputs {      // levels to write: true = HIGH
+    bool modeLed[2];  // LED_DOUBLE_1/2, FR-41
+    bool statusLed;   // LED_STATUS (LED_BOARD mirrors it), FR-43
+};
+
+struct Timing {  // filled from config.h by the caller (NFR-07)
+    Ms debounce, tapHold, gapMin, gapMax, pairingResetHold;
+    Ms fastHalfPeriod, slowHalfPeriod;
+    bool wakeOnRawPress;  // research R9 outcome
+};
+
+class Keypad {
+public:
+    Keypad(const Timing& timing, const Clock& clock, Random& random, HidSink& sink,
+           EventLog& log);
+
+    // NFR-03: call every <= 2 ms (the device calls it every 1 ms). The first call is "boot"
+    // (FR-08, FR-42).
+    Outputs tick(const Inputs& in, LinkState link);
+
+private:
+    Timing timing_;
+    const Clock& clock_;
+    Random& random_;
+    HidSink& sink_;
+    EventLog& log_;
+
+    Debouncer btn_[2];
+    Debouncer sw_[2];
+    KeyChannel ch_[2];
+    bool booted_ = false;
+};
+
+}  // namespace kp

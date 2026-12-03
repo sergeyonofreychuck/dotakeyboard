@@ -102,8 +102,8 @@ T007, T008 and T010 must pass first.
 
 ### Core contracts and test harness
 
-- [ ] T011 [P] Create `lib/keypad_core/interfaces.h` exactly as in contracts/core-interfaces.md "Injected interfaces": namespace `kp`; `using Ms = uint32_t`; `enum class Key : uint8_t { K1 = 0x1E, K2 = 0x1F }` (FR-10); `enum class Mode { Single, Double }`; `enum class LinkState { Pairing, Waiting, Ready }`; abstract `Clock`, `Random`, `HidSink` (`keyDown(Key, Mode)`, `keyUp(Key, Mode)`, `releaseAll()`, `clearBonds()`, virtual `wake()` with an empty default body) and `EventLog` (`switchChanged(uint8_t index, bool on)`, and virtual `gesture(bool fired)` with an empty default body, FR-08/FR-60). Add a header comment: implementations must return promptly and never block (NFR-03).
-- [ ] T012 [P] Create `test/test_keypad_core/fakes.h` with:
+- [X] T011 [P] Create `lib/keypad_core/interfaces.h` exactly as in contracts/core-interfaces.md "Injected interfaces": namespace `kp`; `using Ms = uint32_t`; `enum class Key : uint8_t { K1 = 0x1E, K2 = 0x1F }` (FR-10); `enum class Mode { Single, Double }`; `enum class LinkState { Pairing, Waiting, Ready }`; abstract `Clock`, `Random`, `HidSink` (`keyDown(Key, Mode)`, `keyUp(Key, Mode)`, `releaseAll()`, `clearBonds()`, virtual `wake()` with an empty default body) and `EventLog` (`switchChanged(uint8_t index, bool on)`, and virtual `gesture(bool fired)` with an empty default body, FR-08/FR-60). Add a header comment: implementations must return promptly and never block (NFR-03).
+- [X] T012 [P] Create `test/test_keypad_core/fakes.h` with:
   - `FakeClock` (`set`, `advance`);
   - `ScriptedRandom` (returns a given `std::vector<uint32_t>` in order and fails the test if it runs out);
   - `SeededRandom` (xorshift32);
@@ -111,7 +111,7 @@ T007, T008 and T010 must pass first.
   - `RecordingLog`, which records switch changes and gesture events.
 
   Also create `test/test_keypad_core/test_main.cpp` with `setUp()`, `tearDown()` and `main()`. `main()` calls `UNITY_BEGIN()`, then `run_debouncer_tests()`, `run_single_mode_tests()`, `run_double_tap_tests()`, `run_gap_source_tests()`, `run_led_tests()`, `run_link_loss_tests()` and `run_boot_gesture_tests()`, then `UNITY_END()`. Define each of the seven in `test_main.cpp` as an empty **weak** stub, `__attribute__((weak)) void run_x_tests() {}`, so that later test files override them with a strong definition and nothing in `test_main.cpp` has to be edited again. Comment NFR-08.
-- [ ] T013 Write the debouncer tests in `test/test_keypad_core/test_debouncer.cpp`, defining `run_debouncer_tests()`. Cover each rule:
+- [X] T013 Write the debouncer tests in `test/test_keypad_core/test_debouncer.cpp`, defining `run_debouncer_tests()`. Cover each rule:
   - the first sample is accepted immediately with no edge event;
   - a change stable for `DEBOUNCE_MS` = 25 ms produces exactly one `Pressed` or `Released` edge, on the tick where 25 ms have elapsed (FR-51);
   - glitches of 1, 10 and 24 ms produce no edge and leave `stable` unchanged (FR-52);
@@ -120,8 +120,8 @@ T007, T008 and T010 must pass first.
   - behaviour is correct across the `uint32_t` millisecond wrap (start at `0xFFFFFFF0`).
 
   Run `pio test -e native` and confirm these tests fail (or fail to link). Comment NFR-08.
-- [ ] T014 Implement `lib/keypad_core/debouncer.h` and `debouncer.cpp` per data-model.md §1. Fields `stable`, `candidate` and `candidateSince`. Method `Edge update(bool raw, Ms now)` returns `None`, `Pressed` or `Released`; accessors `bool stable()` and `bool rawPressStarted()` (true only on the tick a press candidate appears). The first call accepts its sample as stable. Use wrap-safe `now - candidateSince >= debounceMs`. Comment FR-50, FR-51, FR-52. T013 must pass.
-- [ ] T015 Create `lib/keypad_core/keypad.h` and `keypad.cpp` with the `Inputs`, `Outputs`, `Timing` structs and `class Keypad` exactly as in contracts/core-interfaces.md "Top-level object". In this task `tick()` only runs four `Debouncer`s (btn[0..1], sw[0..1]) and returns `Outputs` with all LEDs false. Key channels, LEDs and the gesture are added by story tasks. Add a comment that `tick()` must be called every ≤ 2 ms (NFR-03).
+- [X] T014 Implement `lib/keypad_core/debouncer.h` and `debouncer.cpp` per data-model.md §1. Fields `stable`, `candidate` and `candidateSince`. Method `Edge update(bool raw, Ms now)` returns `None`, `Pressed` or `Released`; accessors `bool stable()` and `bool rawPressStarted()` (true only on the tick a press candidate appears). The first call accepts its sample as stable. Use wrap-safe `now - candidateSince >= debounceMs`. Comment FR-50, FR-51, FR-52. T013 must pass.
+- [X] T015 Create `lib/keypad_core/keypad.h` and `keypad.cpp` with the `Inputs`, `Outputs`, `Timing` structs and `class Keypad` exactly as in contracts/core-interfaces.md "Top-level object". In this task `tick()` only runs four `Debouncer`s (btn[0..1], sw[0..1]) and returns `Outputs` with all LEDs false. Key channels, LEDs and the gesture are added by story tasks. Add a comment that `tick()` must be called every ≤ 2 ms (NFR-03).
 
 ### Device pipeline (input → core → HID task) and logging
 
@@ -188,7 +188,7 @@ key is held on the host, and the host's autorepeat applies.
 
 ### Tests for User Story 1 (write first, must fail)
 
-- [ ] T021 [US1] Write single-mode tests in `test/test_keypad_core/test_single_mode.cpp`, defining `run_single_mode_tests()`. Drive `Keypad::tick` with `FakeClock` and `RecordingSink`, link `Ready`, both switches OFF:
+- [X] T021 [US1] Write single-mode tests in `test/test_keypad_core/test_single_mode.cpp`, defining `run_single_mode_tests()`. Drive `Keypad::tick` with `FakeClock` and `RecordingSink`, link `Ready`, both switches OFF:
   - a debounced press emits `keyDown(K1, Single)` on the same tick the debounce completes, and the release emits `keyUp(K1, Single)` (FR-20, NFR-01);
   - holding for 5000 ms emits no further calls, so the core makes no repeats (FR-20);
   - button 1 held while button 2 is pressed and released gives the call order `down K1, down K2, up K2, up K1` (FR-11);
@@ -198,8 +198,8 @@ key is held on the host, and the host's autorepeat applies.
 
 ### Implementation for User Story 1
 
-- [ ] T022 [US1] Implement `lib/keypad_core/key_channel.h` and `key_channel.cpp` with the states `Idle`, `SingleHeld` and `WaitRelease` from data-model.md §2. `KeyChannel(Key, HidSink&)`. `void onBoot(bool pressed)` sets `WaitRelease` if pressed, else `Idle`. `void step(Edge e, Mode mode, Ms now)` handles: `Idle` + `Pressed` with `Mode::Single` → `keyDown`, then `SingleHeld`; `SingleHeld` + `Released` → `keyUp`, then `Idle`; `WaitRelease` + `Released` → `Idle`. Track `buttonDown` in every state. Comment FR-10, FR-11, FR-20, FR-08. Leave clearly marked extension points for the double-tap states (T031) and link loss (T038).
-- [ ] T023 [US1] Wire two `KeyChannel`s (K1 ← btn[0], K2 ← btn[1]) into `Keypad::tick` in `lib/keypad_core/keypad.cpp`. On the first tick call `onBoot(debouncer.stable())`. On later ticks pass each button's edge with `Mode::Single` (T033 replaces this with the switch-derived mode). Comment FR-08, FR-11, FR-20. T021 must pass.
+- [X] T022 [US1] Implement `lib/keypad_core/key_channel.h` and `key_channel.cpp` with the states `Idle`, `SingleHeld` and `WaitRelease` from data-model.md §2. `KeyChannel(Key, HidSink&)`. `void onBoot(bool pressed)` sets `WaitRelease` if pressed, else `Idle`. `void step(Edge e, Mode mode, Ms now)` handles: `Idle` + `Pressed` with `Mode::Single` → `keyDown`, then `SingleHeld`; `SingleHeld` + `Released` → `keyUp`, then `Idle`; `WaitRelease` + `Released` → `Idle`. Track `buttonDown` in every state. Comment FR-10, FR-11, FR-20, FR-08. Leave clearly marked extension points for the double-tap states (T031) and link loss (T038).
+- [X] T023 [US1] Wire two `KeyChannel`s (K1 ← btn[0], K2 ← btn[1]) into `Keypad::tick` in `lib/keypad_core/keypad.cpp`. On the first tick call `onBoot(debouncer.stable())`. On later ticks pass each button's edge with `Mode::Single` (T033 replaces this with the switch-derived mode). Comment FR-08, FR-11, FR-20. T021 must pass.
 - [ ] T024 [US1] MANUAL: flash `pio run -e esp32dev -t upload`. With both switches OFF, run AT-01 (Windows 11), AT-02 (Linux), AT-04, AT-05 and AT-14 on both OSes. Record pass or fail with notes in `specs/001-ble-two-key-keypad/acceptance-results.md`: create it with a table `AT | OS | Date | Result | Notes`.
 
 **Checkpoint**: MVP. A working two-key BLE keyboard on both OSes.
