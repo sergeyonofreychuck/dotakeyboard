@@ -90,9 +90,8 @@ SCons 4.11.1 and require Core ≥ 6.2.0. 55.03.313 (2026-11-17) is the newest re
 Arduino 3.3 line, so it still meets HijelHID's "Arduino Core ≥ 3.3.7". 61.04.00 moves to
 Arduino 4.0 / IDF 6.1, which HijelHID 0.6.0 does not claim to support, so it is not used.
 
-**Open**: requirements §7.1 and the Constitution "Toolchain" constraint still name 55.03.39.
-Both must be amended (Constitution governance: `/speckit-constitution`, plus a requirements
-§8.1 decision entry) before merge.
+**Resolved (2026-12-04)**: requirements §7.1 now pins 55.03.313 (decision D16, requirements
+v1.5) and the Constitution "Toolchain" constraint was amended to v1.0.1 in the same change.
 
 ## R4. Bluetooth modem sleep
 

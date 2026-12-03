@@ -1,35 +1,3 @@
-<!--
-Sync Impact Report
-==================
-Version change: (template, unversioned) → 1.0.0
-Bump rationale: initial ratification; all placeholders replaced with project-specific content.
-
-Principles defined (template slot → title):
-  - PRINCIPLE_1 → I. Requirements Traceability
-  - PRINCIPLE_2 → II. Hardware-Independent, Test-Covered Core (NON-NEGOTIABLE)
-  - PRINCIPLE_3 → III. Non-Blocking, Deterministic Timing
-  - PRINCIPLE_4 → IV. Full Power, Maximum Link Quality (NON-NEGOTIABLE)
-  - PRINCIPLE_5 → V. Fail-Safe Key Output
-  - added       → VI. Single Source of Configuration, Reproducible Builds
-  - added       → VII. Observable by Default
-
-Added sections:
-  - Hardware, Platform and Scope Constraints (SECTION_2)
-  - Development Workflow and Quality Gates (SECTION_3)
-  - Governance
-
-Removed sections: none
-
-Dependent artifacts (read the constitution at runtime, not modified by this command):
-  - .specify/templates/plan-template.md: "Constitution Check" gates derive from Principles I–VII
-    and the Quality Gates list below. No edit required.
-  - .specify/templates/spec-template.md, tasks-template.md: no edit required.
-
-Source: requirements.md v1.4 (2026-12-02).
-
-Deferred TODOs: none.
--->
-
 # DotaKeypad Firmware Constitution
 
 ## Core Principles
@@ -153,8 +121,13 @@ problems are otherwise invisible.
   are active HIGH. GPIO 0, 5, 12, 15 (strapping), 6–11 (flash), 1 and 3 (UART0) MUST NOT be
   used; GPIO 34–39 MUST NOT be used for buttons or switches. GPIO2 is allowed only as the
   on-board LED. LED pin current stays ≤ 10 mA via series resistors.
-- **Toolchain**: pioarduino platform pinned to release 55.03.39 (Arduino-ESP32 3.3.9,
-  ESP-IDF 5.5.4). The official `platform = espressif32` MUST NOT be used.
+- **Toolchain**: pioarduino platform pinned to release 55.03.313 (Arduino-ESP32 3.3.13,
+  ESP-IDF 5.5.6), exact release URL
+  `https://github.com/pioarduino/platform-espressif32/releases/download/55.03.313/platform-espressif32.zip`.
+  55.03.39 is not used: its SCons 4.8.1 pin conflicts with PlatformIO Core 6.2.0 (SCons
+  4.11.1) in the `custom_sdkconfig` hybrid compile that removes modem sleep. The 61.x line
+  (Arduino 4.0 / ESP-IDF 6.1) is not used while HijelHID_BLEKeyboard does not support it.
+  The official `platform = espressif32` MUST NOT be used.
   `upload_speed = 460800`; no serial port hard-coded in `platformio.ini`.
 - **Libraries**: HijelHID_BLEKeyboard on NimBLE-Arduino 2.5.x (D9). Fallback order if the
   spike fails: (1) HID directly on NimBLE-Arduino, (2) patched T-vK/ESP32-BLE-Keyboard.
@@ -204,4 +177,4 @@ problems are otherwise invisible.
   `/speckit-analyze` before implementation, and at every code review, where reviewers verify
   the merge gates above and reject undocumented deviations.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-02
+**Version**: 1.0.1 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-04

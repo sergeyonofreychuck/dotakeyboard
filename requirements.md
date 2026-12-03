@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Document version | 1.4 (all power saving removed: CPU, radio, BLE link, advertising) |
-| Date | 2026-12-02 |
+| Document version | 1.5 (D15 host-side timing is guidance; D16 platform pioarduino 55.03.313) |
+| Date | 2026-12-04 |
 | Target hardware | ESP32 dev board with ESP-WROOM-32 module, USB-C |
 | Target hosts (keyboard users) | Windows 10/11, Linux (BlueZ) |
 | Development host | macOS (Apple Silicon or Intel) |
@@ -218,9 +218,11 @@ Run every test on **Windows 11** and on **Linux**, unless a test names one OS. U
 - Pinned platform:
 
   ```ini
-  platform = https://github.com/pioarduino/platform-espressif32/releases/download/55.03.39/platform-espressif32.zip
-  ; = Arduino-ESP32 3.3.9, ESP-IDF 5.5.4
+  platform = https://github.com/pioarduino/platform-espressif32/releases/download/55.03.313/platform-espressif32.zip
+  ; = Arduino-ESP32 3.3.13, ESP-IDF 5.5.6
   ```
+
+  55.03.39 (Arduino-ESP32 3.3.9) MUST NOT be used: its SCons 4.8.1 pin conflicts with PlatformIO Core 6.2.0 in the `custom_sdkconfig` build that removes modem sleep (D16).
 
 - `board = esp32dev`, `framework = arduino`, `monitor_speed = 115200`.
 - `upload_speed = 460800`: the CH340 USB-UART bridge is unreliable on macOS at the default 921600 baud.
@@ -304,6 +306,7 @@ tools/keytest.html        FR-61
 | D12 | Bluetooth status LED is an external LED on GPIO21: fast blink in pairing mode, slow blink while waiting for a bonded host, steady on when connected. The on-board LED mirrors it. |
 | D13 | Pairing reset: both buttons held for 3 s at power-up clear all bonds and enter pairing mode. |
 | D14 | HijelHID_BLEKeyboard's idle power saving is removed, by a pinned fork or by the NimBLE fallback (NFR-04). The BLE link always requests 7.5 ms, latency 0 (FR-09). |
+| D16 | (2026-12-04) The pinned platform is pioarduino **55.03.313** (Arduino-ESP32 3.3.13, ESP-IDF 5.5.6), replacing 55.03.39. 55.03.39 pins SCons 4.8.1, which conflicts with PlatformIO Core 6.2.0 (SCons 4.11.1) during the `custom_sdkconfig` hybrid compile that removes Bluetooth modem sleep (NFR-12): the build fails with `ModuleNotFoundError: SCons.Tool.FortranCommon`. 55.03.313 pins SCons 4.11.1, is the newest Arduino 3.3 release and meets HijelHID's "Arduino Core ≥ 3.3.7". The 61.x line (Arduino 4.0 / ESP-IDF 6.1) is not used while HijelHID 0.6.0 does not support it. Evidence: plan research R3, spike S3. Constitution amended to v1.0.1 in the same change. |
 | D15 | (2026-12-03, after AT-06 on Windows) The purpose of the random double-tap gap is to avoid a constant delay, not to hit an exact distribution on the host. The device-side limits of NFR-02 stay binding: gap uniformly random in [200, 400] ms and hold 40 ms, within ±5 ms in the firmware log. The host-side numbers (the [185, 415] ms window, min/max/standard deviation, hold 40 ± 15 ms) are guidance: occasional outliers caused by the radio link or the host's input timestamps do not fail NFR-02 or AT-06, as long as every press gives exactly two characters and the intervals visibly vary. |
 
 ### 8.2 Open questions (defaults apply until answered)
