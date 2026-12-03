@@ -1,0 +1,202 @@
+# DotaKeypad keytest 2026-12-03T23:06:13.921Z, clock event.timeStamp
+#	time_ms	key	event	hold_ms	since_prev_down_ms	note
+1	0.0	1	down			
+2	1.4	1	up	1.4		hold out of range
+3	89.0	1	down		89.0	
+4	119.5	1	up	30.5		
+5	2945.9	1	down		2856.9	
+6	2947.1	1	up	1.2		hold out of range
+7	3134.0	1	down		188.1	
+8	3179.3	1	up	45.3		
+9	5909.0	1	down		2775.0	
+10	5910.1	1	up	1.1		hold out of range
+11	6081.7	1	down		172.7	
+12	6127.3	1	up	45.6		
+13	8683.8	1	down		2602.1	
+14	8685.1	1	up	1.3		hold out of range
+15	8819.0	1	down		135.2	
+16	8864.1	1	up	45.1		
+17	11653.9	1	down		2834.9	
+18	11655.1	1	up	1.2		hold out of range
+19	11766.4	1	down		112.5	
+20	11804.0	1	up	37.6		
+21	14698.9	1	down		2932.5	
+22	14700.1	1	up	1.2		hold out of range
+23	14833.8	1	down		134.9	
+24	14871.7	1	up	37.9		
+25	17758.9	1	down		2925.1	
+26	17759.9	1	up	1.0		hold out of range
+27	17803.8	1	down		44.9	gap out of range
+28	17849.6	1	up	45.8		
+29	20691.0	1	down		2887.2	
+30	20692.3	1	up	1.3		hold out of range
+31	20743.8	1	down		52.8	gap out of range
+32	20774.0	1	up	30.2		
+33	23660.9	1	down		2917.1	
+34	23662.0	1	up	1.1		hold out of range
+35	23706.2	1	down		45.3	gap out of range
+36	23751.5	1	up	45.3		
+37	26720.9	1	down		3014.7	
+38	26722.1	1	up	1.2		hold out of range
+39	26803.7	1	down		82.8	gap out of range
+40	26841.5	1	up	37.8		
+41	29668.9	1	down		2865.2	
+42	29670.3	1	up	1.4		hold out of range
+43	29691.8	1	down		22.9	gap out of range
+44	29736.5	1	up	44.7		
+45	33013.9	1	down		3322.1	
+46	33015.1	1	up	1.2		hold out of range
+47	33096.2	1	down		82.3	gap out of range
+48	33133.8	1	up	37.6		
+49	35652.9	1	down		2556.7	
+50	35653.8	1	up	0.9		hold out of range
+51	35818.6	1	down		165.7	
+52	35848.7	1	up	30.1		
+53	38638.0	1	down		2819.4	
+54	38639.5	1	up	1.5		hold out of range
+55	38818.4	1	down		180.4	
+56	38856.2	1	up	37.8		
+57	41728.9	1	down		2910.5	
+58	41730.0	1	up	1.1		hold out of range
+59	41788.8	1	down		59.9	gap out of range
+60	41818.7	1	up	29.9		
+61	44750.9	1	down		2962.1	
+62	44752.2	1	up	1.3		hold out of range
+63	44901.0	1	down		150.1	
+64	44931.3	1	up	30.3		
+65	47675.9	1	down		2774.9	
+66	47677.1	1	up	1.2		hold out of range
+67	47841.0	1	down		165.1	
+68	47878.6	1	up	37.6		
+69	50652.8	1	down		2811.8	
+70	50654.0	1	up	1.2		hold out of range
+71	50698.5	1	down		45.7	gap out of range
+72	50736.1	1	up	37.6		
+73	53930.7	1	down		3232.2	
+74	53931.9	1	up	1.2		hold out of range
+75	53991.0	1	down		60.3	gap out of range
+76	54028.5	1	up	37.5		
+77	57350.8	1	down		3359.8	
+78	57351.8	1	up	1.0		hold out of range
+79	57440.9	1	down		90.1	
+80	57463.5	1	up	22.6		hold out of range
+81	60747.9	1	down		3307.0	
+82	60749.2	1	up	1.3		hold out of range
+83	60845.8	1	down		97.9	
+84	60891.2	1	up	45.4		
+85	64783.0	1	down		3937.2	
+86	64784.3	1	up	1.3		hold out of range
+87	64843.2	1	down		60.2	gap out of range
+88	64881.1	1	up	37.9		
+89	67707.7	1	down		2864.5	
+90	67708.8	1	up	1.1		hold out of range
+91	67835.6	1	down		127.9	
+92	67866.1	1	up	30.5		
+93	70737.9	1	down		2902.3	
+94	70739.1	1	up	1.2		hold out of range
+95	70880.9	1	down		143.0	
+96	70918.3	1	up	37.4		
+97	73790.8	1	down		2909.9	
+98	73792.2	1	up	1.4		hold out of range
+99	73835.6	1	down		44.8	gap out of range
+100	73865.8	1	up	30.2		
+101	76774.9	1	down		2939.3	
+102	76775.9	1	up	1.0		hold out of range
+103	76888.0	1	down		113.1	
+104	76925.8	1	up	37.8		
+105	79805.0	1	down		2917.0	
+106	79806.6	1	up	1.6		hold out of range
+107	79963.0	1	down		158.0	
+108	80008.2	1	up	45.2		
+109	82752.7	1	down		2789.7	
+110	82753.9	1	up	1.2		hold out of range
+111	82895.4	1	down		142.7	
+112	82925.7	1	up	30.3		
+113	85594.8	1	down		2699.4	
+114	85596.1	1	up	1.3		hold out of range
+115	85760.5	1	down		165.7	
+116	85798.1	1	up	37.6		
+117	89779.7	1	down		4019.2	
+118	89780.9	1	up	1.2		hold out of range
+119	89930.4	1	down		150.7	
+120	89968.0	1	up	37.6		
+121	92772.8	1	down		2842.4	
+122	92773.9	1	up	1.1		hold out of range
+123	92877.8	1	down		105.0	
+124	92915.5	1	up	37.7		
+125	95779.9	1	down		2902.1	
+126	95781.4	1	up	1.5		hold out of range
+127	95960.2	1	down		180.3	
+128	95998.1	1	up	37.9		
+129	98712.8	1	down		2752.6	
+130	98713.9	1	up	1.1		hold out of range
+131	98757.7	1	down		44.9	gap out of range
+132	98795.6	1	up	37.9		
+133	101622.8	1	down		2865.1	
+134	101624.0	1	up	1.2		hold out of range
+135	101765.2	1	down		142.4	
+136	101810.6	1	up	45.4		
+137	104674.9	1	down		2909.7	
+138	104676.0	1	up	1.1		hold out of range
+139	104817.7	1	down		142.8	
+140	104855.5	1	up	37.8		
+141	107644.8	1	down		2827.1	
+142	107645.9	1	up	1.1		hold out of range
+143	107817.4	1	down		172.6	
+144	107863.0	1	up	45.6		
+145	110689.8	1	down		2872.4	
+146	110691.0	1	up	1.2		hold out of range
+147	110757.6	1	down		67.8	gap out of range
+148	110802.8	1	up	45.2		
+149	114289.8	1	down		3532.2	
+150	114291.0	1	up	1.2		hold out of range
+151	114440.2	1	down		150.4	
+152	114492.8	1	up	52.6		
+153	117732.9	1	down		3292.7	
+154	117734.3	1	up	1.4		hold out of range
+155	117830.1	1	down		97.2	
+156	117875.2	1	up	45.1		
+157	121534.8	1	down		3704.7	
+158	121536.5	1	up	1.7		hold out of range
+159	121693.3	1	down		158.5	
+160	121730.1	1	up	36.8		
+161	125719.7	1	down		4026.4	
+162	125720.8	1	up	1.1		hold out of range
+163	125787.5	1	down		67.8	gap out of range
+164	125817.8	1	up	30.3		
+165	128772.7	1	down		2985.2	
+166	128774.0	1	up	1.3		hold out of range
+167	128832.3	1	down		59.6	gap out of range
+168	128870.1	1	up	37.8		
+169	131801.8	1	down		2969.5	
+170	131802.9	1	up	1.1		hold out of range
+171	131854.7	1	down		52.9	gap out of range
+172	131900.7	1	up	46.0		
+173	134922.0	1	down		3067.3	
+174	134923.1	1	up	1.1		hold out of range
+175	134989.8	1	down		67.8	gap out of range
+176	135027.7	1	up	37.9		
+177	137674.7	1	down		2684.9	
+178	137675.8	1	up	1.1		hold out of range
+179	137787.4	1	down		112.7	
+180	137825.7	1	up	38.3		
+181	140659.7	1	down		2872.3	
+182	140662.3	1	up	2.6		hold out of range
+183	140727.1	1	down		67.4	gap out of range
+184	140764.9	1	up	37.8		
+185	143689.9	1	down		2962.8	
+186	143691.3	1	up	1.4		hold out of range
+187	143772.1	1	down		82.2	gap out of range
+188	143794.8	1	up	22.7		hold out of range
+189	146808.8	1	down		3036.7	
+190	146810.1	1	up	1.3		hold out of range
+191	146877.2	1	down		68.4	gap out of range
+192	146914.8	1	up	37.6		
+193	149719.7	1	down		2842.5	
+194	149720.7	1	up	1.0		hold out of range
+195	149840.1	1	down		120.4	
+196	149884.9	1	up	44.8		
+197	153011.8	1	down		3171.7	
+198	153012.9	1	up	1.1		hold out of range
+199	153057.0	1	down		45.2	gap out of range
+200	153094.8	1	up	37.8		

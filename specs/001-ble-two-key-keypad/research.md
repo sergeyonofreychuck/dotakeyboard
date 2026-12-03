@@ -202,6 +202,17 @@ characters.
   about 25 ms (the debounce time) **before** the real key-down. That primes Windows without
   adding latency or touching held keys. Unit tests cover when `wake()` is emitted.
 
+**Finding (2026-12-04, AT-06 under D17, Windows 11)**: no report is lost, but after ~2–3 s
+without traffic the **first** report reaches the browser ~62–77 ms after the board handed it to
+the stack. Tap 1's key-down and key-up (sent 40 ms apart) then arrive together, ~1 ms apart, in
+all 50 presses of [run 3](logs/at06-windows-d17-run3-keytest.tsv); tap 2 is on time. The board
+log shows the link at 7.5 ms / latency 0 throughout and every report handed over within 1 ms, so
+the delay is outside the firmware's key path; the Windows host or its radio is the prime
+suspect. With presses ~1.7 s apart (the [200, 400] run) it was rare. Not yet checked: the same
+run on Linux (separates host from board) and the Windows Bluetooth adapter's power settings.
+Possible firmware lever: `WAKE_ON_RAW_PRESS` (T032, `wakeLink()`), but it gains only the 25 ms
+debounce time, less than the observed delay. Periodic keep-alive reports are forbidden (NFR-04).
+
 ## R10. Native unit tests on macOS
 
 **Decision**: `[env:native]`: `platform = native`, `test_framework = unity`,
