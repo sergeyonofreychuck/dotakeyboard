@@ -1,0 +1,10 @@
+{
+  "name": "keypad_core",
+  "version": "0.1.0",
+  "description": "Hardware-independent keypad logic: debounce, single/double tap, LEDs, boot gesture",
+  "platforms": "*",
+  "frameworks": "*",
+  "build": {
+    "flags": ["-std=gnu++17", "-Wall", "-Wextra", "-Werror"]
+  }
+}
