@@ -77,7 +77,7 @@ have a defined spike step and a default branch.
 | **VI. Single source of configuration, reproducible builds** | `include/config.h` holds every constant, with `static_assert` guards ([config contract](contracts/config.md)). The platform URL, NimBLE `@2.5.2`, the vendored library's upstream commit and Unity are pinned. `-Wall -Wextra -Werror` on `src/` and `keypad_core`. No runtime configuration. | ✅ | ✅ |
 | **VII. Observable by default** | All FR-60 lines are specified in the [serial-log contract](contracts/serial-log.md), produced without blocking; the `CONN` lines come from the P3 callback. `tools/keytest.html` follows the [keytest contract](contracts/keytest-tool.md). | ✅ | ✅ |
 | **Constraints: pins, toolchain, hosts** | Pin map and forbidden pins come from `config.h` and are checked by `static_assert`. pioarduino 55.03.39 was verified installed. `upload_speed = 460800`, no hard-coded port. Hosts are Windows 11 and Linux. | ✅ | ✅ |
-| **Workflow gate 1: spike first** | Research "Spike plan" S1–S6 is task 1. The results go into research.md and can only narrow the R4 and R9 branches. | ✅ | ✅ |
+| **Workflow gate 1: spike first** | Research "Spike plan" S1–S4 and S6a (with and without P1) run before any core or device code (tasks T006–T010). The modem-sleep sdkconfig check is a stop gate. Results go into research.md; the library decision goes into a "Spike outcome" section of this file. S5 and S6b follow later and can only narrow the R9 branch. | ✅ | ✅ |
 | **Workflow gates 4–6: merge and acceptance** | Quickstart §2 (`pio run`, `pio test`), §5 static checks, §4 AT groups on both OSes; Windows re-pair note in the [BLE contract](contracts/ble-hid-device.md). | ✅ | ✅ |
 
 **Result: PASS.** The one deviation from the literal wording of a requirement is recorded in
@@ -102,13 +102,15 @@ specs/001-ble-two-key-keypad/
 │   └── keytest-tool.md
 ├── checklists/
 │   └── requirements.md
-└── tasks.md              # /speckit-tasks (not created here)
+├── tasks.md              # /speckit-tasks
+├── acceptance-results.md # AT results per OS (created by the first MANUAL acceptance task)
+└── logs/                 # captured serial logs (AT-19)
 ```
 
 ### Source Code (repository root)
 
 ```text
-platformio.ini                     # [env:esp32dev], [env:native]; all versions pinned (NFR-10)
+platformio.ini                     # [env:esp32dev], [env:native], temporary [env:spike]; all versions pinned (NFR-10)
 include/
 └── config.h                       # pins, timings, names, radio, log level (NFR-07)
 lib/
@@ -127,21 +129,26 @@ lib/
     ├── library.properties
     └── src/…
 src/
+├── spike/spike_main.cpp           # library spike (requirements §7.4); deleted before merge
 ├── main.cpp                       # setup(): CPU 240, LEDs LOW, pins, BLE begin, tasks; loop() deletes itself
 ├── input_task.h/.cpp              # 1 ms sampling, Keypad::tick, LED writes (NFR-03)
 ├── ble_hid_sink.h/.cpp            # HidSink → queue; hid task: sole HID caller, isPaired gate, LinkState
-├── radio.h/.cpp                   # TX readback, modem-sleep disable, conn-param callback wiring (FR-05, NFR-12)
+├── radio.h/.cpp                   # TX, link policy and advertising from config.h; readbacks; modem-sleep #error guard (FR-05, FR-09, NFR-12)
 └── log.h/.cpp                     # ring buffer + log task, FR-60 formats
 test/
 └── test_keypad_core/
-    ├── fakes.h                    # FakeClock, ScriptedRandom, SeededRandom, RecordingSink
+    ├── test_main.cpp              # Unity runner; weak stubs for run_*_tests()
+    ├── fakes.h                    # FakeClock, ScriptedRandom, SeededRandom, RecordingSink, RecordingLog
     ├── test_debouncer.cpp         # FR-51, FR-52
-    ├── test_single_mode.cpp       # FR-20, FR-21, FR-11
-    ├── test_double_tap.cpp        # FR-30..FR-36, FR-32 distribution
-    ├── test_leds.cpp              # FR-41, FR-42, FR-43
+    ├── test_single_mode.cpp       # FR-20, FR-11, FR-08 (held at boot)
+    ├── test_double_tap.cpp        # FR-21, FR-30..FR-35
+    ├── test_gap_source.cpp        # FR-32 range and distribution
+    ├── test_leds.cpp              # FR-40..FR-43
+    ├── test_link_loss.cpp         # FR-07, FR-36
     └── test_boot_gesture.cpp      # FR-08
 tools/
-└── keytest.html                   # FR-61
+├── keytest.html                   # FR-61
+└── check.sh                       # static compliance checks (quickstart §5)
 ```
 
 **Structure Decision**: one PlatformIO project, laid out as suggested in requirements §7.5.

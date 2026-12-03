@@ -76,10 +76,15 @@ Key evidence:
 ! grep -rnE '#include *<(Arduino|freertos|esp_|NimBLE)' lib/keypad_core
 # NFR-11: no Wi-Fi
 ! grep -rn 'WiFi' src include
-# Principle I: every requirement ID referenced in tasks appears in code
+# NFR-12 / Constitution IV: modem sleep compiled out (path recorded by spike step S3)
+grep -q '# CONFIG_BTDM_CTRL_MODEM_SLEEP is not set' <generated sdkconfig>
+# Principle I: every requirement ID in spec.md appears in code, tests, tools or platformio.ini
 ```
+
+`tools/check.sh` runs all of these.
 
 ## 6. Spike (first task, requirements §7.4)
 
-Follow research.md "Spike plan" S1–S6 and record the results there before main
-implementation starts.
+Follow research.md "Spike plan" S1–S4 and S6a and record the results there before main
+implementation starts, then record the library decision in plan.md. S5 and S6b run later,
+during US2 and US3.

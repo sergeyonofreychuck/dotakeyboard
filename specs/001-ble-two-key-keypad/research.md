@@ -19,10 +19,10 @@ Each one exists because the unmodified library breaks a MUST.
 | Patch | Upstream behaviour (file:line in 0.6.0) | Violates | Change |
 |---|---|---|---|
 | **P1 No idle power saving** | `_idleCalloutCb` (`.cpp:178`) asks for latency 4 and ≥ 15 ms after 5 s idle; `_transitionToActive()` then blocks 100 ms (`delay(HID_IDLE_WAKE_PAUSE_MS)`, `.cpp:915`) on the next key. | NFR-04, NFR-12, NFR-03, FR-09 | The idle callout is never created or armed; `_ConnState::Idle` is unreachable. |
-| **P2 Event-driven fast-link policy** | `_checkActiveApplied()` (`.cpp:934`) runs on key events, falls back to **15 ms** and then to the "last good" interval if the host refuses 7.5 ms; `_firstKeyLinkCheck` blocks 100 ms (`.cpp:949`). | FR-09 ("MUST NOT request a longer interval"), NFR-03 | Remove the key-event check, both fallbacks and the blocking wake. Add `onConnParamsUpdate` to the library's server callbacks: if the link is slower than 7.5 ms / latency 0, re-request 6/6/0/300, at most 3 times per connection. Request once after authentication, as upstream does. |
-| **P3 Link-parameter observer** | No way for the sketch to see granted parameters; the library owns `NimBLEServerCallbacks`. | FR-60, FR-09 ("the firmware logs them") | Public `setConnParamsCallback(fn(interval, latency, timeout))`, called from the NimBLE host task after authentication and on every update. |
+| **P2 Event-driven fast-link policy** | `_checkActiveApplied()` (`.cpp:934`) runs on key events, falls back to **15 ms** and then to the "last good" interval if the host refuses 7.5 ms; `_firstKeyLinkCheck` blocks 100 ms (`.cpp:949`). | FR-09 ("MUST NOT request a longer interval"), NFR-03 | Remove the key-event check, both fallbacks and the blocking wake. Add `onConnParamsUpdate` to the library's server callbacks: if the link is slower than 7.5 ms / latency 0, re-request the policy values, at most `CONN_MAX_REREQUESTS` (3) times per connection. Request once after authentication, as upstream does. The values come from `include/config.h` through a new `setLinkPolicy()` API (6/0/300/3); the library's own constants are no longer used for requests. A different supervision timeout alone is logged, not re-requested. |
+| **P3 Link-parameter observer** | No way for the sketch to see granted parameters; the library owns `NimBLEServerCallbacks`. | FR-60, FR-09 ("the firmware logs them") | Public `setConnParamsCallback(fn(interval, latency, timeout, retry))`, called from the NimBLE host task at connect, after authentication and on every update. |
 | **P4 Non-blocking Windows priming** | `_sendKeyReport()` (`.cpp:1594–1615`): if no report for `HID_WINDOWS_PRIME_MS` = 800 ms, it sends an **all-zero** report, then `delay(50)`, then the real report. | NFR-01 (5 ms), NFR-02 (tap 1 is 50 ms late, so the host interval shrinks to 150–350 ms and AT-06 fails), FR-11 (the zero report briefly releases a key that is held) | Remove the blocking prime. Add a public `wakeLink()` that re-sends the **current, unchanged** report if no report went out for 800 ms (non-destructive, non-blocking). Whether the firmware calls it depends on spike step S5 (see R9). |
-| **P5 Radio at maximum** | `setTxPower(8)` calls `NimBLEDevice::setPower(ESP_PWR_LVL_P9)` (`.cpp:819`). `setPower` takes **dBm**: the enum value 7 is read as 7 dBm and rounded to `ESP_PWR_LVL_P6`, so TX is **+6 dBm** while the log says +9. Advertising interval is 20–40 ms (`setMaxInterval(0x40)`, `.cpp:531`). Advertised preferred connection interval is 20–40 ms (`setPreferredParams(0x10, 0x20)`, `.cpp:528`). | FR-05, NFR-12 | `setTxPower()` calls `NimBLEDevice::setPowerLevel()` with `ESP_PWR_LVL_P9` for `ADV`, `SCAN` and `DEFAULT` (the default covers every connection handle that is not set on its own), and reads it back. Advertising interval max is `0x30` (30 ms). Preferred connection parameters are `0x06–0x06`. |
+| **P5 Radio at maximum** | `setTxPower(8)` calls `NimBLEDevice::setPower(ESP_PWR_LVL_P9)` (`.cpp:819`). `setPower` takes **dBm**: the enum value 7 is read as 7 dBm and rounded to `ESP_PWR_LVL_P6`, so TX is **+6 dBm** while the log says +9. Advertising interval is 20–40 ms (`setMaxInterval(0x40)`, `.cpp:531`). Advertised preferred connection interval is 20–40 ms (`setPreferredParams(0x10, 0x20)`, `.cpp:528`). | FR-05, NFR-12 | New `setTxPowerLevel(level)` calls `NimBLEDevice::setPowerLevel()` for `ADV`, `SCAN` and `DEFAULT` (the default covers every connection handle that is not set on its own); upstream `setTxPower()` is fixed the same way. New `setAdvertisingInterval(min, max)`; preferred connection parameters use the `setLinkPolicy()` interval. The firmware passes `ESP_PWR_LVL_P9`, 32/48 units (20–30 ms) and 6 units (7.5 ms) from `include/config.h`; the library hard-codes none of them (Constitution VI). |
 
 **Rationale**:
 - requirements NFR-04 sets the order: a pinned fork first, NimBLE direct second. The fork is
@@ -99,8 +99,14 @@ newer chips.
    valid after `esp_bt_controller_enable()`) and log its result. With modem sleep compiled out
    it returns `ESP_ERR_NOT_SUPPORTED`, which is the expected success signal. `ESP_OK` means
    modem sleep was compiled in and has now been disabled at runtime.
-3. Spike step S3 records which of the two the build relies on. If the hybrid compile fails on
-   macOS, step 2 alone is the documented fallback and the reason goes into this file.
+3. Spike step S3 checks that the generated sdkconfig contains
+   `# CONFIG_BTDM_CTRL_MODEM_SLEEP is not set` and records the runtime result. `src/radio.cpp`
+   carries an `#error` if `CONFIG_BTDM_CTRL_MODEM_SLEEP` is set, so the setting cannot be lost
+   silently. If the hybrid compile fails on macOS, first try to fix the build (retry with
+   network access, clean `.pio/`, or build on Linux). If that fails too, work stops: step 2 alone does not meet
+   Constitution IV ("disabled and verified in `sdkconfig`"), so using it needs an explicit
+   decision and a constitution amendment (with a requirements §8.1 decision entry, because
+   Principle IV is non-negotiable).
 
 ## R5. CPU frequency and power management
 
@@ -218,13 +224,15 @@ synchronously from the caller's task. All FR-60 lines are produced by the firmwa
 |---|---|---|
 | S1 | Unpatched 0.6.0 + NimBLE 2.5.2 on `esp32dev`: pair with Windows 11 and Linux, type `1` | pairs, types |
 | S2 | CPU readback | 240 MHz |
-| S3 | `custom_sdkconfig` modem sleep off builds on macOS; `esp_bt_sleep_disable()` result | builds; `ESP_ERR_NOT_SUPPORTED` |
+| S3 | `custom_sdkconfig` modem sleep off builds on macOS; generated sdkconfig line; `esp_bt_sleep_disable()` result | builds; `# CONFIG_BTDM_CTRL_MODEM_SLEEP is not set`; `ESP_ERR_NOT_SUPPORTED` |
 | S4 | TX readback before and after P5 | before: P6 (bug confirmed); after: P9 on ADV/SCAN/DEFAULT/CONN |
 | S5 | Windows first-report loss at latency 0 after 1/5/30 s idle, priming off | decides R9 branch |
-| S6 | Granted parameters per host, with P1+P2 vs unpatched, idle 60 s | patched: no change during idle, latency 0 |
+| S6a | Before main implementation (Constitution workflow gate 1): granted parameters per host, unpatched vs P1 only, idle 60 s, read by the spike sketch | with P1: no change during idle |
+| S6b | After US3: granted parameters per host with P1–P5, idle 60 s, read from the `CONN` log lines | no `CONN` line during idle, latency 0 |
 
-Record the results in this file under "Spike results" and update the Constitution Check in
-`plan.md` if any step changes a decision.
+Record the results in this file under "Spike results". After S6a, record the HID library
+decision and its evidence in `plan.md` ("Spike outcome"), and update the Constitution Check if
+any step changes a decision.
 
 ### Spike results
 

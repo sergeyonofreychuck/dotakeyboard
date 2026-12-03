@@ -40,5 +40,8 @@ TX power and log level. Other files use these names, never literals.
 - `sizeof(DEVICE_NAME) - 1 <= 29`
 - No pin is in {0, 1, 3, 5, 6–11, 12, 15}. No input pin is in 34–39 (§2.4).
 
-The connection, advertising and TX constants are compiled into the vendored library through
-its patched API or `-D` flags. The library keeps no private copy of them.
+The connection, advertising and TX constants reach the vendored library only through its
+patched API, called from `src/radio.cpp` before `begin()`: `setTxPowerLevel(TX_POWER_LEVEL)`,
+`setLinkPolicy(CONN_INTERVAL_UNITS, CONN_LATENCY, CONN_TIMEOUT_UNITS, CONN_MAX_REREQUESTS)` and
+`setAdvertisingInterval(ADV_INTERVAL_MIN_UNITS, ADV_INTERVAL_MAX_UNITS)` (patches P2 and P5).
+The library keeps no private copy of them and no hard-coded radio number.

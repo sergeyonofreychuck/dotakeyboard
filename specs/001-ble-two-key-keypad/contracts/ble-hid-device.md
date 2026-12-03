@@ -14,7 +14,7 @@
 | Security | LE Secure Connections, bonding, "Just Works" (IO cap NoInputNoOutput) | FR-03 |
 | Bond storage | NVS; survives reset/power cycle | FR-03 |
 | TX power | +9 dBm (`ESP_PWR_LVL_P9`) for ADV, SCAN, DEFAULT (covers all connections); never lowered | FR-05 (P5) |
-| Connection-parameter requests | interval 6–6 (7.5 ms), latency 0, timeout 300 (3000 ms): after authentication, and again on each update that is slower (≤ 3 per connection). Never anything slower | FR-09 (P2) |
+| Connection-parameter requests | interval 6–6 (7.5 ms), latency 0, timeout 300 (3000 ms): after authentication, and again on each update that is slower (≤ 3 per connection). Never anything slower. A different supervision timeout alone is logged, not re-requested | FR-09 (P2) |
 | Keyboard input report | 8 bytes: modifier (always 0), reserved, 6 key slots | FR-10 |
 | Key usages | 0x1E (`1`/`!`), 0x1F (`2`/`@`); both may be down together | FR-10, FR-11 |
 | Reports sent | only while authenticated; never fake or "keep-alive" reports | FR-06, NFR-04 |

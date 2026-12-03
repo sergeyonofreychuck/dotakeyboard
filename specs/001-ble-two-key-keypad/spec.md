@@ -311,8 +311,9 @@ AT-19, AT-21), but it does not change what the end user experiences.
 
 ### Non-Functional Requirements
 
-- **NFR-01 Responsiveness**: A key event MUST leave the keypad within 5 ms of a confirmed
-  press or release.
+- **NFR-01 Responsiveness**: The keypad MUST hand each key report to its Bluetooth stack
+  within 5 ms of a confirmed press or release. End-to-end latency to the computer also
+  depends on the Bluetooth connection interval.
 - **NFR-02 Timing accuracy**: On the keypad (log timestamps), tap hold and tap-to-tap
   interval MUST be within ±5 ms of target. On the host (timing page), every double-tap
   interval MUST be in [185, 415] ms.

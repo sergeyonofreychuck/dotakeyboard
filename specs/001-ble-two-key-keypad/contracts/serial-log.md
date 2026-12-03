@@ -29,7 +29,7 @@
 | Connected | `[     2310] I BLE connected` | I |
 | Authenticated | `[     2391] I BLE authenticated` | I |
 | Disconnected | `[    90211] I BLE disconnected` | I |
-| Conn params | `[     2392] I CONN interval=7.50ms latency=0 timeout=3000ms` | I (W if latency > 0 or interval > 7.5 ms) |
+| Conn params | `[     2392] I CONN interval=7.50ms latency=0 timeout=3000ms` (at connect, after authentication, and on every update) | I (W if latency > 0 or interval > 7.5 ms) |
 | Conn re-request | `[     2600] W CONN slower link, re-request 1/3` | W |
 | TX on connection | `[     2392] I CONN tx=P9` | I (E if ≠ P9) |
 | Key event | `[    12345] I KEY 1 down mode=double tap=1 t0=12345` | I |
@@ -48,7 +48,7 @@ AT-21 also requires that **no sleep** is logged: no line may contain `sleep` exc
 |---|---|
 | `setup()` / `hid` | `BOOT`, `BLE` |
 | NimBLE host task (P3 callback) | `CONN` |
-| `hid` | `KEY` (timestamp taken right before the library call) |
+| `hid` | `KEY` (timestamp taken right after the library call returns, when the report is with the BLE stack; timestamp − `t0` is the NFR-01 latency) |
 | `input` (via `EventLog`) | `SW`, `GEST` |
 
 No producer ever waits for the UART (FR-60 "MUST NOT block the input path").

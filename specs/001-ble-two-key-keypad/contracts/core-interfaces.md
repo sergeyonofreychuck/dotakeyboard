@@ -39,6 +39,7 @@ struct HidSink {                            // device: enqueue to hid task; test
 
 struct EventLog {                           // device: ring buffer; tests: recorder or no-op
     virtual void switchChanged(uint8_t index, bool on) = 0;   // FR-60
+    virtual void gesture(bool fired) {}     // FR-08, FR-60: bonds_cleared / aborted
     virtual ~EventLog() = default;
 };
 
