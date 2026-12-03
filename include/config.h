@@ -79,4 +79,18 @@ static_assert(pinAllowed(PIN_LED_DOUBLE_2), "§2.4: PIN_LED_DOUBLE_2 not allowed
 static_assert(pinAllowed(PIN_LED_STATUS), "§2.4: PIN_LED_STATUS not allowed");
 static_assert(pinAllowed(PIN_LED_BOARD), "§2.4: PIN_LED_BOARD not allowed");
 
+// §2.3, FR-50: buttons and switches short their pin to GND. If an input pin were also an
+// LED output, setup() would drive it HIGH (FR-42 inits outputs first) into a closed contact
+// and could damage the GPIO, so every pin must be distinct.
+constexpr uint8_t ALL_PINS[] = {PIN_BTN_1,        PIN_BTN_2,        PIN_SW_DOUBLE_1,
+                                PIN_SW_DOUBLE_2,  PIN_LED_DOUBLE_1, PIN_LED_DOUBLE_2,
+                                PIN_LED_STATUS,   PIN_LED_BOARD};
+constexpr bool pinsDistinct() {
+    for (unsigned i = 0; i < sizeof(ALL_PINS); ++i)
+        for (unsigned j = i + 1; j < sizeof(ALL_PINS); ++j)
+            if (ALL_PINS[i] == ALL_PINS[j]) return false;
+    return true;
+}
+static_assert(pinsDistinct(), "§2.3: a pin is used twice (input shorted to an output?)");
+
 }  // namespace cfg
