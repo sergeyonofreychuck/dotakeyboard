@@ -70,18 +70,27 @@ library supports. Revisit together with a HijelHID upgrade.
 
 ## R3. Platform and framework
 
-**Decision**: `platform = https://github.com/pioarduino/platform-espressif32/releases/download/55.03.39/platform-espressif32.zip`,
-`board = esp32dev`, `framework = arduino`, `board_build.f_cpu = 240000000L`,
-`monitor_speed = 115200`, `upload_speed = 460800`, no `upload_port`/`monitor_port`.
+**Decision (revised 2026-12-03, spike S3)**: `platform = https://github.com/pioarduino/platform-espressif32/releases/download/55.03.313/platform-espressif32.zip`
+(Arduino-ESP32 3.3.13, ESP-IDF 5.5.6), `board = esp32dev`, `framework = arduino`,
+`board_build.f_cpu = 240000000L`, `monitor_speed = 115200`, `upload_speed = 460800`, no
+`upload_port`/`monitor_port`.
 
-**Rationale**: verified. The release URL resolves (HTTP 200), and the platform is installed
-locally as `espressif32 55.03.39` with `framework-arduinoespressif32 3.3.9`. That meets
-HijelHID's requirement of "Arduino Core ≥ 3.3.7". Mandated by requirements §7.1 and
-Constitution "Hardware, Platform and Scope Constraints".
+**Rationale**: the original pin 55.03.39 (Arduino-ESP32 3.3.9, ESP-IDF 5.5.4) cannot do the
+`custom_sdkconfig` hybrid compile with the installed PlatformIO Core 6.2.0.post1: it pins
+SCons 4.8.1, while the core needs 4.11.1, and the nested build deletes the running SCons
+(see "Spike results" S3). 55.03.312-1 and 55.03.313 are the first releases that pin
+SCons 4.11.1 and require Core ≥ 6.2.0. 55.03.313 (2026-11-17) is the newest release on the
+Arduino 3.3 line, so it still meets HijelHID's "Arduino Core ≥ 3.3.7". 61.04.00 moves to
+Arduino 4.0 / IDF 6.1, which HijelHID 0.6.0 does not claim to support, so it is not used.
+
+**Open**: requirements §7.1 and the Constitution "Toolchain" constraint still name 55.03.39.
+Both must be amended (Constitution governance: `/speckit-constitution`, plus a requirements
+§8.1 decision entry) before merge.
 
 ## R4. Bluetooth modem sleep
 
-**Finding**: the precompiled ESP32 `sdkconfig` of Arduino-ESP32 3.3.9 has
+**Finding**: the precompiled ESP32 `sdkconfig` of Arduino-ESP32 3.3.9 (and 3.3.13, checked in
+spike S3) has
 `CONFIG_BTDM_CTRL_MODEM_SLEEP=y`, `CONFIG_BTDM_CTRL_MODEM_SLEEP_MODE_ORIG=y`,
 `CONFIG_BTDM_CTRL_LPCLK_SEL_MAIN_XTAL=y`. **Modem sleep is ON by default.**
 `CONFIG_BT_CTRL_MODEM_SLEEP` does not exist for the classic ESP32. It belongs to the
@@ -91,8 +100,12 @@ newer chips.
 1. Primary, as requirements require: in `[env:esp32dev]`
    ```ini
    custom_sdkconfig =
-       # CONFIG_BTDM_CTRL_MODEM_SLEEP is not set
+       CONFIG_BTDM_CTRL_MODEM_SLEEP=n
    ```
+   (Revised in spike S3: the form `# CONFIG_BTDM_CTRL_MODEM_SLEEP is not set` cannot be used
+   in `platformio.ini`, because the ini parser drops it as a comment and the option ends up
+   empty. Kconfig reads `=n` as "not set", and the generated sdkconfig then contains
+   `# CONFIG_BTDM_CTRL_MODEM_SLEEP is not set`.)
    pioarduino then rebuilds the Arduino libraries with this setting ("hybrid compile"). The
    first build is slow and needs network access. Later builds are cached.
 2. Runtime belt-and-braces: after `begin()`, call `esp_bt_sleep_disable()` (`esp_bt.h:582`,
@@ -236,4 +249,52 @@ any step changes a decision.
 
 ### Spike results
 
-*To be filled in by the spike task.*
+#### S3: `custom_sdkconfig` hybrid build on macOS (T007, 2026-12-03): **PASS after two fixes**
+
+Host: macOS (Darwin 25.6.0), PlatformIO Core 6.2.0.post1. Command: `pio run -e spike`.
+
+| Attempt | Platform | Result |
+|---|---|---|
+| 1 | 55.03.39 | First-run tool install race: `FileNotFoundError …/packages/tool-esp-rom-elfs/tools.json`, then `OSError: Directory not empty …/tools/tool-cmake/…`. |
+| 2, 3 | 55.03.39 | `ModuleNotFoundError: No module named 'SCons.Tool.FortranCommon'` at `firmware.elf`, every time. |
+| 4 | 55.03.313 | First-run toolchain not found by CMake (`xtensa-esp32-elf-gcc … not found in the PATH`); tools were installed during the run. |
+| 5 | 55.03.313 | `FileExistsError … managed_components/chmorgan__esp-libhelix-mp3`: leftovers of attempt 4 in the project root. Removed `managed_components/`, `CMakeLists.txt`, `dependencies.lock`, `sdkconfig.*`, `.dummy/`. |
+| 6 | 55.03.313 | Build **succeeded**, but the generated `sdkconfig.spike` still had `CONFIG_BTDM_CTRL_MODEM_SLEEP=y`: PlatformIO parsed `custom_sdkconfig` as `''`, because the indented `# CONFIG_… is not set` line is an ini comment. |
+| 7 | 55.03.313 | `custom_sdkconfig = CONFIG_BTDM_CTRL_MODEM_SLEEP=n`: build **succeeded** in about 5 minutes (hybrid compile); later builds take about 20 s. |
+| 8 | 55.03.313 | Added `#error` if `CONFIG_BTDM_CTRL_MODEM_SLEEP` is set to the spike (same guard as T039): build succeeds. |
+
+**Root cause of attempts 2–3**: a version conflict over the single
+`~/.platformio/packages/tool-scons` directory. PlatformIO Core 6.2.0.post1
+(`platformio/dependencies.py`) requires SCons **4.11.1**. Platform 55.03.39 (`platform.json`
+→ `tool-scons` `package-version` 4.40801.0, installed through `platform.py`
+`COMMON_IDF_PACKAGES` whenever `custom_sdkconfig` adds `espidf`) requires **4.8.1**. The
+hybrid compile starts a nested `pio run` from inside the running SCons; the nested run's
+version check deletes and reinstalls `tool-scons`, so the outer SCons loses its own modules.
+The same diagnosis is reported on the PlatformIO forum ("…No module named
+'SCons.Tool.FortranCommon'"). Fix: platform 55.03.313, which pins SCons 4.11.1 (R3).
+
+**Generated sdkconfig**: `sdkconfig.spike` in the project root (one file per environment:
+`sdkconfig.<env>`, so `sdkconfig.esp32dev` for the firmware). It contains
+`# CONFIG_BTDM_CTRL_MODEM_SLEEP is not set` (line 1139). The rebuilt framework header that
+the build uses, `~/.platformio/packages/framework-arduinoespressif32-libs/esp32/dio_qspi/include/sdkconfig.h`,
+no longer defines `CONFIG_BTDM_CTRL_MODEM_SLEEP`, and `libbt.a` was rebuilt. Note: the
+hybrid compile writes into the global framework package, not only into the project.
+
+**Runtime** (board ESP32-D0WD-V3 rev v3.1, MAC b0:a7:32:2f:95:bc, flashed 2026-12-03):
+
+```text
+SPIKE S2 cpu=240MHz
+[HijelHID] TX power set to level 8 (9 dBm).
+SPIKE tx adv=6
+SPIKE tx scan=6
+SPIKE tx default=6
+SPIKE S3 esp_bt_sleep_disable=ESP_ERR_NOT_SUPPORTED
+```
+
+- **S2 PASS**: CPU readback 240 MHz (NFR-12).
+- **S3 PASS**: modem sleep compiled out; `esp_bt_sleep_disable()` returns
+  `ESP_ERR_NOT_SUPPORTED`, as expected (NFR-12, Constitution IV).
+- **S4 "before" CONFIRMED**: TX is `ESP_PWR_LVL_P6` (6) on ADV, SCAN and DEFAULT, while the
+  library logs "9 dBm". This is the upstream unit bug that P5 fixes (FR-05, R1).
+
+#### S1, S6a: pending (MANUAL, T008 / T010)

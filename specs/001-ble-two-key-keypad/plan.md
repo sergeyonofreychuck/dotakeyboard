@@ -33,7 +33,7 @@ Technical approach:
 **Language/Version**: C++17 (`-std=gnu++17`). GCC (xtensa-esp-elf, from pioarduino) for the
 device, Apple clang for native tests.
 
-**Primary Dependencies**: pioarduino platform 55.03.39 (Arduino-ESP32 3.3.9, ESP-IDF 5.5.4);
+**Primary Dependencies**: pioarduino platform 55.03.313 (Arduino-ESP32 3.3.13, ESP-IDF 5.5.6; changed from 55.03.39 in spike S3, see research R3);
 HijelHID_BLEKeyboard 0.6.0 @ `920dab5` (vendored and patched); NimBLE-Arduino 2.5.2.
 
 **Storage**: NVS, used only by NimBLE for bond keys (FR-03). No application data.
@@ -76,7 +76,7 @@ have a defined spike step and a default branch.
 | **V. Fail-safe key output** | Commands are dropped unless `isPaired()` (FR-06). `releaseAll` once on link loss, and channels go to `WaitRelease` (FR-07/36). Same-key presses during a sequence are ignored, and mode changes apply from the next press (FR-21/34/35). A button held at boot is ignored until released (FR-08). The core never generates repeats. The task watchdog is on, and `input` and `hid` feed it (R7). | ✅ | ✅ |
 | **VI. Single source of configuration, reproducible builds** | `include/config.h` holds every constant, with `static_assert` guards ([config contract](contracts/config.md)). The platform URL, NimBLE `@2.5.2`, the vendored library's upstream commit and Unity are pinned. `-Wall -Wextra -Werror` on `src/` and `keypad_core`. No runtime configuration. | ✅ | ✅ |
 | **VII. Observable by default** | All FR-60 lines are specified in the [serial-log contract](contracts/serial-log.md), produced without blocking; the `CONN` lines come from the P3 callback. `tools/keytest.html` follows the [keytest contract](contracts/keytest-tool.md). | ✅ | ✅ |
-| **Constraints: pins, toolchain, hosts** | Pin map and forbidden pins come from `config.h` and are checked by `static_assert`. pioarduino 55.03.39 was verified installed. `upload_speed = 460800`, no hard-coded port. Hosts are Windows 11 and Linux. | ✅ | ✅ |
+| **Constraints: pins, toolchain, hosts** | Pin map and forbidden pins come from `config.h` and are checked by `static_assert`. pioarduino 55.03.313 verified by the spike build (55.03.39 replaced, research R3; requirements §7.1 and the constitution still need amending). `upload_speed = 460800`, no hard-coded port. Hosts are Windows 11 and Linux. | ✅ | ✅ |
 | **Workflow gate 1: spike first** | Research "Spike plan" S1–S4 and S6a (with and without P1) run before any core or device code (tasks T006–T010). The modem-sleep sdkconfig check is a stop gate. Results go into research.md; the library decision goes into a "Spike outcome" section of this file. S5 and S6b follow later and can only narrow the R9 branch. | ✅ | ✅ |
 | **Workflow gates 4–6: merge and acceptance** | Quickstart §2 (`pio run`, `pio test`), §5 static checks, §4 AT groups on both OSes; Windows re-pair note in the [BLE contract](contracts/ble-hid-device.md). | ✅ | ✅ |
 
