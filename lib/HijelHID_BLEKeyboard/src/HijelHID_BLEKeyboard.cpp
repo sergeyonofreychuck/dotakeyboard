@@ -175,6 +175,8 @@ void HijelHID_Internal::KBLEDCallbacks::onWrite(NimBLECharacteristic* pChar, Nim
 //   timeout:  10ms units — max(HID_IDLE_TIMEOUT_MIN, > 3 × interval × (latency+1)),
 //             capped at HID_IDLE_TIMEOUT_MAX
 
+// DOTAKEYPAD P1 (NFR-04, NFR-12): unreachable. The callout that would run this is never
+// created in begin(); kept compiled only to keep the diff against upstream small.
 void HijelHID_BLEKeyboard::_idleCalloutCb(ble_npl_event* ev) {
     HijelHID_BLEKeyboard* self =
         static_cast<HijelHID_BLEKeyboard*>(ble_npl_event_get_arg(ev));
@@ -507,12 +509,12 @@ void HijelHID_BLEKeyboard::begin() {
     // Must be created after NimBLEDevice::init() (the queue exists from then).
     // 'this' is passed as the event argument so the static callback can
     // dispatch back to this instance without a global variable.
-    if (ble_npl_callout_init(&_idleCallout, nimble_port_get_dflt_eventq(),
-                             _idleCalloutCb, this) == 0) {
-        _idleCalloutReady = true;
-    } else {
-        _logN("WARNING: Failed to create idle timer — idle power saving disabled.");
-    }
+    // DOTAKEYPAD P1 (NFR-04, NFR-12): idle power saving removed. The callout is never
+    // created, so _idleCalloutReady stays false, _startIdleTimer()/_stopIdleTimer() are
+    // no-ops, _idleCalloutCb never runs, and _ConnState::Idle (set only there) is
+    // unreachable. _transitionToActive() and its delay(HID_IDLE_WAKE_PAUSE_MS) therefore
+    // never run either. The link keeps the requested parameters while idle.
+    _idleCalloutReady = false;
 
     // Configure and start advertising
     _logN("Configuring advertising...");

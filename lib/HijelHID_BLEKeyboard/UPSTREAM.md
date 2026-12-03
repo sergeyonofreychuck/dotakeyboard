@@ -25,3 +25,4 @@ Every change in `src/` is marked with a `// DOTAKEYPAD Pn` comment. The `.patch`
 
 | Patch | File | Requirement | Summary |
 |---|---|---|---|
+| P1 | `patches/P1-no-idle-power-saving.patch` | NFR-04, NFR-12 | Idle callout never created; `_ConnState::Idle`, the idle conn-param request and the 100 ms wake delay are unreachable. |
