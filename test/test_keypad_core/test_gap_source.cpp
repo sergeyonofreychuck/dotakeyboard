@@ -1,6 +1,7 @@
-// Gap draw tests (NFR-08): FR-32 uniform integer in [DOUBLE_GAP_MIN_MS, DOUBLE_GAP_MAX_MS].
+// Gap draw tests (NFR-08): FR-32 uniform integer in [DOUBLE_GAP_MIN_MS, DOUBLE_GAP_MAX_MS] (D17).
 #include <unity.h>
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -17,18 +18,24 @@ namespace {
 
 constexpr Ms MIN = cfg::DOUBLE_GAP_MIN_MS;
 constexpr Ms MAX = cfg::DOUBLE_GAP_MAX_MS;
-constexpr uint64_t RANGE = MAX - MIN + 1;  // 201
+constexpr uint64_t RANGE = MAX - MIN + 1;  // 151 for [100, 250] (D17)
 // First rejected raw value: 2^32 - (2^32 mod range), computed in 64 bits.
 constexpr uint64_t LIMIT = (uint64_t{1} << 32) - ((uint64_t{1} << 32) % RANGE);
+
+// FR-32, D17: the configured limits are [100, 250] ms.
+void test_gap_limits_match_fr32() {
+    TEST_ASSERT_EQUAL_UINT32(100, cfg::DOUBLE_GAP_MIN_MS);
+    TEST_ASSERT_EQUAL_UINT32(250, cfg::DOUBLE_GAP_MAX_MS);
+}
 
 void test_values_map_into_range_and_both_ends_reachable() {
     ScriptedRandom r({0, static_cast<uint32_t>(RANGE - 1), static_cast<uint32_t>(RANGE),
                       100, static_cast<uint32_t>(LIMIT - 1)});
     GapSource g(r, MIN, MAX);
-    TEST_ASSERT_EQUAL_UINT32(MIN, g.draw());        // 0 -> 200
-    TEST_ASSERT_EQUAL_UINT32(MAX, g.draw());        // 200 -> 400
-    TEST_ASSERT_EQUAL_UINT32(MIN, g.draw());        // 201 -> 200
-    TEST_ASSERT_EQUAL_UINT32(MIN + 100, g.draw());  // 100 -> 300
+    TEST_ASSERT_EQUAL_UINT32(MIN, g.draw());        // 0 -> MIN
+    TEST_ASSERT_EQUAL_UINT32(MAX, g.draw());        // RANGE - 1 -> MAX
+    TEST_ASSERT_EQUAL_UINT32(MIN, g.draw());        // RANGE -> MIN (wraps)
+    TEST_ASSERT_EQUAL_UINT32(MIN + 100, g.draw());  // 100 -> MIN + 100
     Ms last = g.draw();                              // the largest accepted value
     TEST_ASSERT_TRUE(last >= MIN && last <= MAX);
 }
@@ -42,12 +49,21 @@ void test_rejected_tail_redraws() {
     TEST_ASSERT_EQUAL_size_t(3, r.pos);
 }
 
-// 201 000 draws all within range; chi-square over 201 bins below 268 (p = 0.001, 200 dof).
+// Upper p = 0.001 critical value of chi-square with `dof` degrees of freedom
+// (Wilson-Hilferty, z = 3.090; ~209.3 for 150 dof, ~267.5 for 200 dof).
+double chi2Critical001(double dof) {
+    const double a = 2.0 / (9.0 * dof);
+    const double c = 1.0 - a + 3.090 * std::sqrt(a);
+    return dof * c * c * c;
+}
+
+// 1000 draws per bin, all within range; chi-square over RANGE bins below the p = 0.001
+// critical value for RANGE - 1 degrees of freedom.
 void test_distribution_is_uniform() {
     SeededRandom r(0xC0FFEEu);
     GapSource g(r, MIN, MAX);
     std::vector<uint32_t> bins(RANGE, 0);
-    const uint32_t draws = 201000;
+    const uint32_t draws = static_cast<uint32_t>(1000 * RANGE);
     for (uint32_t i = 0; i < draws; ++i) {
         Ms v = g.draw();
         if (v < MIN || v > MAX) TEST_FAIL_MESSAGE("draw out of range");
@@ -56,13 +72,15 @@ void test_distribution_is_uniform() {
     const double expected = static_cast<double>(draws) / RANGE;
     double chi2 = 0;
     for (uint32_t b : bins) chi2 += (b - expected) * (b - expected) / expected;
-    TEST_ASSERT_TRUE_MESSAGE(chi2 < 268.0, "chi-square too large");
+    TEST_ASSERT_TRUE_MESSAGE(chi2 < chi2Critical001(static_cast<double>(RANGE - 1)),
+                             "chi-square too large");
     TEST_ASSERT_TRUE(bins.front() > 0 && bins.back() > 0);
 }
 
 }  // namespace
 
 void run_gap_source_tests() {
+    RUN_TEST(test_gap_limits_match_fr32);
     RUN_TEST(test_values_map_into_range_and_both_ends_reachable);
     RUN_TEST(test_rejected_tail_redraws);
     RUN_TEST(test_distribution_is_uniform);

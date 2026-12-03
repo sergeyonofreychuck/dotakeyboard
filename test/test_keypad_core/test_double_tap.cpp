@@ -27,11 +27,11 @@ void expectSequence(const std::vector<Call>& calls, std::size_t from, Key k, Ms 
     expectCall(calls[from + 3], Op::Up, k, Mode::Double, t + g + HOLD);
 }
 
-// Switch 1 ON from boot, gap 300 unless noted.
+// Switch 1 ON from boot, gap GAP (200 ms) unless noted.
 struct DoubleHarness : Harness {
     DoubleHarness() {
         in.sw[0] = true;
-        rnd.push(rawForGap(300));
+        rnd.push(rawForGap(GAP));
     }
 };
 
@@ -44,7 +44,7 @@ void test_one_press_sends_two_taps() {
     h.in.btn[0] = false;
     h.runUntil(2000);
     TEST_ASSERT_EQUAL_size_t(4, h.sink.calls.size());
-    expectSequence(h.sink.calls, 0, Key::K1, 100 + DEB, 300);
+    expectSequence(h.sink.calls, 0, Key::K1, 100 + DEB, GAP);
 }
 
 // FR-32: the gap is the drawn value, at both extremes.
@@ -75,7 +75,7 @@ void test_hold_or_early_release_changes_nothing() {
         h.in.btn[0] = true;
         h.runUntil(100 + DEB + 3000);
         TEST_ASSERT_EQUAL_size_t(4, h.sink.calls.size());
-        expectSequence(h.sink.calls, 0, Key::K1, 100 + DEB, 300);
+        expectSequence(h.sink.calls, 0, Key::K1, 100 + DEB, GAP);
     }
     {
         DoubleHarness h;
@@ -85,7 +85,7 @@ void test_hold_or_early_release_changes_nothing() {
         h.in.btn[0] = false;
         h.runUntil(2000);
         TEST_ASSERT_EQUAL_size_t(4, h.sink.calls.size());
-        expectSequence(h.sink.calls, 0, Key::K1, 100 + DEB, 300);
+        expectSequence(h.sink.calls, 0, Key::K1, 100 + DEB, GAP);
     }
 }
 
@@ -98,13 +98,13 @@ void test_press_during_sequence_ignored_and_after_starts_new() {
     h.in.btn[0] = true;
     h.runUntil(135);
     h.in.btn[0] = false;
-    h.runUntil(t + 150 - DEB);  // debounced press at t+150
+    h.runUntil(t + 150 - DEB);  // debounced press at t+150, inside the sequence (ends t+GAP+HOLD)
     h.in.btn[0] = true;
     h.runUntil(t + 200 - DEB);
     h.in.btn[0] = false;
     h.runUntil(t + 400 - DEB);  // debounced press at t+400, after the sequence ended
     TEST_ASSERT_EQUAL_size_t(4, h.sink.calls.size());
-    expectSequence(h.sink.calls, 0, Key::K1, t, 300);
+    expectSequence(h.sink.calls, 0, Key::K1, t, GAP);
     h.in.btn[0] = true;
     h.runUntil(t + 450 - DEB);
     h.in.btn[0] = false;
@@ -121,17 +121,17 @@ void test_other_key_independent() {
     h.in.btn[0] = true;
     h.runUntil(150);
     h.in.btn[1] = true;  // key 2 down at 175
-    h.runUntil(400);
-    h.in.btn[1] = false;  // key 2 up at 425 (same tick as key 1 tap 2 down)
+    h.runUntil(t + GAP - DEB);
+    h.in.btn[1] = false;  // key 2 up at t+GAP (same tick as key 1 tap 2 down)
     h.in.btn[0] = false;
     h.runUntil(2000);
     std::vector<Call> k1 = h.sink.forKey(Key::K1);
     std::vector<Call> k2 = h.sink.forKey(Key::K2);
     TEST_ASSERT_EQUAL_size_t(4, k1.size());
-    expectSequence(k1, 0, Key::K1, t, 300);
+    expectSequence(k1, 0, Key::K1, t, GAP);
     TEST_ASSERT_EQUAL_size_t(2, k2.size());
     expectCall(k2[0], Op::Down, Key::K2, Mode::Single, 175);
-    expectCall(k2[1], Op::Up, Key::K2, Mode::Single, 425);
+    expectCall(k2[1], Op::Up, Key::K2, Mode::Single, t + GAP);
 }
 
 // FR-35: a switch change during the sequence does not affect it; a button held past the end
@@ -142,10 +142,10 @@ void test_switch_change_during_sequence_applies_next_press() {
     h.runUntil(100);
     h.in.btn[0] = true;
     h.runUntil(t + 100 - DEB);
-    h.in.sw[0] = false;  // debounced OFF at t+100
+    h.in.sw[0] = false;  // debounced OFF at t+100, inside the sequence (ends t+GAP+HOLD)
     h.runUntil(2000);    // button still held past the end
     TEST_ASSERT_EQUAL_size_t(4, h.sink.calls.size());
-    expectSequence(h.sink.calls, 0, Key::K1, t, 300);
+    expectSequence(h.sink.calls, 0, Key::K1, t, GAP);
     h.in.btn[0] = false;
     h.runUntil(2100);
     h.in.btn[0] = true;
@@ -158,7 +158,7 @@ void test_switch_change_during_sequence_applies_next_press() {
 // button has been released and pressed again.
 void test_switch_on_while_single_held() {
     Harness h;
-    h.rnd.push(rawForGap(300));
+    h.rnd.push(rawForGap(GAP));
     h.runUntil(100);
     h.in.btn[0] = true;  // single key-down at 125
     h.runUntil(200);
@@ -175,21 +175,21 @@ void test_switch_on_while_single_held() {
     h.in.btn[0] = false;
     h.runUntil(2000);
     TEST_ASSERT_EQUAL_size_t(6, h.sink.calls.size());
-    expectSequence(h.sink.calls, 2, Key::K1, 1100 + DEB, 300);
+    expectSequence(h.sink.calls, 2, Key::K1, 1100 + DEB, GAP);
 }
 
 // The mode is the debounced switch state at the confirmed press edge.
 void test_mode_sampled_at_confirmed_press_edge() {
     {  // switch confirmed 1 ms before the press edge -> double
         Harness h;
-        h.rnd.push(rawForGap(300));
+        h.rnd.push(rawForGap(GAP));
         h.runUntil(99);
         h.in.sw[0] = true;  // confirmed at 124
         h.tick();
         h.in.btn[0] = true;  // confirmed at 125
         h.runUntil(1000);
         TEST_ASSERT_EQUAL_size_t(4, h.sink.calls.size());
-        expectSequence(h.sink.calls, 0, Key::K1, 125, 300);
+        expectSequence(h.sink.calls, 0, Key::K1, 125, GAP);
     }
     {  // switch confirmed 1 ms after the press edge -> single, then FR-21 releases it
         Harness h;
@@ -204,13 +204,13 @@ void test_mode_sampled_at_confirmed_press_edge() {
     }
     {  // both confirmed on the same tick: the switch is processed first -> double
         Harness h;
-        h.rnd.push(rawForGap(300));
+        h.rnd.push(rawForGap(GAP));
         h.runUntil(100);
         h.in.sw[0] = true;
         h.in.btn[0] = true;
         h.runUntil(1000);
         TEST_ASSERT_EQUAL_size_t(4, h.sink.calls.size());
-        expectSequence(h.sink.calls, 0, Key::K1, 125, 300);
+        expectSequence(h.sink.calls, 0, Key::K1, 125, GAP);
     }
 }
 

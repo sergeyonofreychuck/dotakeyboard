@@ -29,8 +29,8 @@ constexpr uint8_t PIN_LED_BOARD = 2;      // §2.3, FR-43 on-board LED mirrors L
 // ---- Timings (ms) ----
 constexpr uint32_t DEBOUNCE_MS = 25;             // FR-51
 constexpr uint32_t TAP_HOLD_MS = 40;             // FR-31
-constexpr uint32_t DOUBLE_GAP_MIN_MS = 200;      // FR-32 key-down to key-down, inclusive
-constexpr uint32_t DOUBLE_GAP_MAX_MS = 400;      // FR-32 key-down to key-down, inclusive
+constexpr uint32_t DOUBLE_GAP_MIN_MS = 100;      // FR-32, D17 key-down to key-down, inclusive
+constexpr uint32_t DOUBLE_GAP_MAX_MS = 250;      // FR-32, D17 key-down to key-down, inclusive
 constexpr uint32_t PAIRING_RESET_HOLD_MS = 3000; // FR-08
 constexpr uint32_t STATUS_FAST_HALF_MS = 125;    // FR-43 pairing, 4 Hz
 constexpr uint32_t STATUS_SLOW_HALF_MS = 500;    // FR-43 waiting, 1 Hz

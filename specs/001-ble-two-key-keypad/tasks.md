@@ -504,3 +504,20 @@ Task: "T046 Implement lib/keypad_core/boot_gesture.h/.cpp"
   and records the reported results.
 - Every requirement ID listed in a task must appear in the code comments it produces
   (checked by T053).
+
+---
+
+## Phase 9: Convergence
+
+**Purpose**: Apply requirements v1.6 decision D17 (FR-32 gap narrowed from [200, 400] to
+[100, 250] ms; NFR-02 host window [85, 265] ms; AT-06 guidance min < 140, max > 210).
+These tasks supersede the old values quoted in T003, T020 ([185, 415] window), T025, T026,
+T034 and the Phase 4 goal (200–400 ms).
+
+- [X] T058 [US2] Update `test/test_keypad_core/test_gap_source.cpp` per FR-32, D17, Constitution II (contradicts): add `test_gap_limits_match_fr32` asserting `cfg::DOUBLE_GAP_MIN_MS == 100` and `cfg::DOUBLE_GAP_MAX_MS == 250` (fails until T060); replace the comments that quote 201 bins and 200→400 with values derived from `RANGE`; draw `1000 * RANGE` values instead of 201 000; replace the χ² cutoff 268 with the p = 0.001 critical value for `RANGE − 1` degrees of freedom (≈ 209.3 for 150 dof, e.g. Wilson–Hilferty with z = 3.090, computed in the test). Register the new test in `run_gap_source_tests()`.
+- [X] T059 [US2] Update `test/test_keypad_core/test_double_tap.cpp` and `test/test_keypad_core/test_link_loss.cpp` per FR-30–FR-36, NFR-08 (contradicts): `rawForGap(300)` is outside [100, 250] and wraps to 149 ms. Use gap 200 instead and re-derive every dependent time, keeping each test's intent: in `test_other_key_independent` key 2 still releases on the tick of key 1's tap-2 key-down (t + 200); in `test_press_during_sequence_ignored_and_after_starts_new` the press at t + 150 still falls inside the sequence (ends t + 240) and the second sequence uses an in-range gap; in `test_link_loss.cpp` `test_loss_during_tap2` must hit tap 2's down window [325, 365) (e.g. 340), and the `startSequence` comment must say gap 200. Keep `test_gap_extremes` based on `cfg::` limits.
+- [X] T060 [US2] Set `cfg::DOUBLE_GAP_MIN_MS = 100` and `cfg::DOUBLE_GAP_MAX_MS = 250` in `include/config.h` per FR-32, D17 (contradicts), with comments `FR-32, D17`. The existing `static_assert(TAP_HOLD_MS < DOUBLE_GAP_MIN_MS)` must still pass. T058 and T059 must pass with `pio test -e native`.
+- [X] T061 [P] [US5] Update `tools/keytest.html` per NFR-02, FR-61, D17 (contradicts): `GAP_MIN = 85, GAP_MAX = 265` with the comment "host window for the 100-250 ms gap (AT-06, D17)", and the lead text "[85, 265] ms".
+- [X] T062 Run the merge gates per Constitution workflow gate 4 (partial): `pio run -e esp32dev` with zero warnings in project code, `pio test -e native` all green, `tools/check.sh`, and confirm FR-32 and D17 appear in code comments and in this file.
+- [ ] T063 [US2] MANUAL: flash the T060 build and re-run AT-06 on Windows 11 and Linux per AT-06, SC-003, NFR-02 (partial). Host guidance (D15, D17): intervals in [85, 265] ms, min < 140, max > 210, σ > 30, holds 40 ± 15 ms. Binding: every device-log gap in [100, 250] ms and every hold 40 ± 5 ms. Replace the AT-06 row in `specs/001-ble-two-key-keypad/acceptance-results.md` (the earlier PASS was measured against [200, 400]) and save the logs under `logs/`.
+- [ ] T064 [US2] MANUAL: re-run AT-15 on Windows 11 with the T060 build per AT-15, SC-004, NFR-04 (partial): 10 presses each after ≥ 30 s idle, exactly `11` each, device gaps in [100, 250] ms, no `CONN` slowdown. Update the AT-15 row in `acceptance-results.md` (the earlier evidence predates D17).

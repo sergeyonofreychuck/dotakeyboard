@@ -25,6 +25,9 @@ inline uint32_t rawForGap(Ms gapMs) { return gapMs - cfg::DOUBLE_GAP_MIN_MS; }
 
 constexpr Ms DEB = cfg::DEBOUNCE_MS;
 constexpr Ms HOLD = cfg::TAP_HOLD_MS;
+// Default gap for sequence tests; must lie in [DOUBLE_GAP_MIN_MS, DOUBLE_GAP_MAX_MS] (FR-32, D17).
+constexpr Ms GAP = 200;
+static_assert(GAP >= cfg::DOUBLE_GAP_MIN_MS && GAP <= cfg::DOUBLE_GAP_MAX_MS, "FR-32: test gap out of range");
 
 struct Harness {
     FakeClock clock;
