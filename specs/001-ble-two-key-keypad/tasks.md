@@ -160,7 +160,7 @@ T007, T008 and T010 must pass first.
   9. `hidTaskStart(kb)`.
 
   `loop()` calls `vTaskDelete(nullptr)` (research R7). Do not include `WiFi.h` (NFR-11).
-- [ ] T020 [P] Create `tools/keytest.html` per contracts/keytest-tool.md:
+- [X] T020 [P] Create `tools/keytest.html` per contracts/keytest-tool.md:
   - a single self-contained file with inline CSS and JS and no external resources;
   - capture `keydown`/`keyup` on `window` for `event.key` `1`/`2` (or `event.code` `Digit1`/`Digit2`), with `preventDefault()`;
   - timestamp from `event.timeStamp`, falling back to `performance.now()`;

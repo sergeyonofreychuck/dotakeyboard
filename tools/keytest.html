@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<!--
+  DotaKeypad key timing test page (FR-61; used by AT-06, AT-15 and the NFR-02 host-side check).
+  Contract: specs/001-ble-two-key-keypad/contracts/keytest-tool.md
+  Single self-contained file: open from disk (file://). No network access, no external resources.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DotaKeypad key timing test</title>
+<style>
+  :root {
+    --bg: #f7f7f8; --fg: #1d1d1f; --muted: #6b6b73; --line: #dcdce1; --card: #ffffff;
+    --bad: #c62828; --ok: #2e7d32; --accent: #3355cc; --repeat: #a0a0a8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17171a; --fg: #ececf0; --muted: #9a9aa3; --line: #33333a; --card: #202024;
+      --bad: #ff6b6b; --ok: #66bb6a; --accent: #8aa2ff; --repeat: #6a6a72;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px; background: var(--bg); color: var(--fg);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.lead { margin: 0 0 16px; color: var(--muted); }
+  .bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+  button {
+    font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--card); color: var(--fg); cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  #focus {
+    display: none; padding: 6px 12px; border-radius: 6px; cursor: pointer;
+    background: var(--bad); color: #fff; font-weight: 600;
+  }
+  #focus.show { display: inline-block; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .card h2 { font-size: 15px; margin: 0 0 8px; }
+  .card table td { padding: 1px 12px 1px 0; }
+  .card td.v { font-variant-numeric: tabular-nums; text-align: right; }
+  .bad { color: var(--bad); font-weight: 600; }
+  .ok { color: var(--ok); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  #log-wrap { background: var(--card); border: 1px solid var(--line); border-radius: 8px; max-height: 60vh; overflow: auto; }
+  table#log { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  #log th, #log td { padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+  #log th { position: sticky; top: 0; background: var(--card); text-align: right; }
+  #log td.k, #log th.k, #log td.e, #log th.e { text-align: center; }
+  #log tr.repeat td { color: var(--repeat); font-style: italic; }
+  #log tr.down td.e { color: var(--accent); }
+</style>
+</head>
+<body>
+<h1>DotaKeypad key timing test</h1>
+<p class="lead">Press the keypad keys <b>1</b> and <b>2</b> with this page focused. Nothing is typed;
+  every key-down and key-up is timed here. Pass hints: gaps between key-downs of the same key in
+  [185, 415] ms, holds within 40 ± 15 ms.</p>
+
+<div class="bar">
+  <button id="clear" type="button">Clear</button>
+  <span id="focus" title="Click to give this page keyboard focus">Page has no keyboard focus: click here</span>
+  <span class="hint" id="clock-src"></span>
+</div>
+
+<div class="stats">
+  <div class="card" id="stats-1"></div>
+  <div class="card" id="stats-2"></div>
+</div>
+
+<div id="log-wrap">
+  <table id="log">
+    <thead>
+      <tr>
+        <th>#</th><th>time (ms)</th><th class="k">key</th><th class="e">event</th>
+        <th>hold (ms)</th><th>since prev. down (ms)</th><th class="e">note</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<script>
+"use strict";
+// FR-61, NFR-02. Statistics: same-key down->down intervals < 1000 ms, autorepeat excluded.
+const GAP_MIN = 185, GAP_MAX = 415;        // host window for the 200-400 ms gap (AT-06)
+const HOLD_TARGET = 40, HOLD_TOL = 15;      // tap hold 40 +/- 15 ms
+const STATS_MAX_INTERVAL = 1000;
+
+const tbody = document.querySelector("#log tbody");
+const logWrap = document.getElementById("log-wrap");
+const focusHint = document.getElementById("focus");
+let t0 = null, rowCount = 0, highResSeen = null;
+let state;
+
+function reset() {
+  state = {
+    "1": { lastDown: null, downAt: null, intervals: [], holds: [] },
+    "2": { lastDown: null, downAt: null, intervals: [], holds: [] },
+  };
+  t0 = null; rowCount = 0; tbody.textContent = "";
+  renderStats("1"); renderStats("2");
+}
+
+function keyOf(e) {
+  if (e.key === "1" || e.code === "Digit1") return "1";
+  if (e.key === "2" || e.code === "Digit2") return "2";
+  return null;
+}
+
+// event.timeStamp is a high-resolution time on the performance.now() scale in current browsers;
+// very old ones gave epoch milliseconds. Fall back to performance.now() if it is not usable.
+function stamp(e) {
+  const ts = e.timeStamp;
+  const ok = typeof ts === "number" && ts > 0 && ts < 1e11;
+  if (highResSeen !== ok) {
+    highResSeen = ok;
+    document.getElementById("clock-src").textContent =
+      "clock: " + (ok ? "event.timeStamp" : "performance.now() (fallback)");
+  }
+  return ok ? ts : performance.now();
+}
+
+const f1 = (x) => (x == null ? "" : x.toFixed(1));
+
+function addRow(cells, cls) {
+  const tr = document.createElement("tr");
+  if (cls) tr.className = cls;
+  cells.forEach(([text, c, klass]) => {
+    const td = document.createElement("td");
+    td.textContent = text;
+    if (c) td.className = c;
+    if (klass) td.classList.add(klass);
+    tr.appendChild(td);
+  });
+  tbody.appendChild(tr);
+  logWrap.scrollTop = logWrap.scrollHeight;
+}
+
+function onKey(e, type) {
+  const k = keyOf(e);
+  if (!k) return;
+  e.preventDefault();  // nothing is typed into the page
+  const t = stamp(e);
+  if (t0 === null) t0 = t;
+  const s = state[k];
+  rowCount++;
+
+  if (e.repeat) {  // autorepeat: marked, excluded from stats and from "previous down"
+    addRow([[rowCount], [f1(t - t0)], [k, "k"], [type, "e"], [""], [""], ["repeat", "e"]], "repeat");
+    return;
+  }
+
+  if (type === "down") {
+    let interval = null, note = "", cls = "";
+    if (s.lastDown !== null) {
+      interval = t - s.lastDown;
+      if (interval < STATS_MAX_INTERVAL) {
+        s.intervals.push(interval);
+        if (interval < GAP_MIN || interval > GAP_MAX) { note = "gap out of range"; cls = "bad"; }
+      }
+    }
+    s.lastDown = t;
+    s.downAt = t;
+    addRow([[rowCount], [f1(t - t0)], [k, "k"], [type, "e"], [""], [f1(interval), "", cls], [note, "e", cls]], "down");
+  } else {
+    let hold = null, note = "", cls = "";
+    if (s.downAt !== null) {
+      hold = t - s.downAt;
+      s.holds.push(hold);
+      if (Math.abs(hold - HOLD_TARGET) > HOLD_TOL) { note = "hold out of range"; cls = "bad"; }
+      s.downAt = null;
+    }
+    addRow([[rowCount], [f1(t - t0)], [k, "k"], [type, "e"], [f1(hold), "", cls], [""], [note, "e", cls]], "up");
+  }
+  renderStats(k);
+}
+
+function summary(xs) {
+  if (xs.length === 0) return null;
+  let min = Infinity, max = -Infinity, sum = 0;
+  for (const x of xs) { min = Math.min(min, x); max = Math.max(max, x); sum += x; }
+  const mean = sum / xs.length;
+  let v = 0;
+  for (const x of xs) v += (x - mean) * (x - mean);
+  return { n: xs.length, min, max, mean, sd: Math.sqrt(v / xs.length) };  // population SD
+}
+
+function renderStats(k) {
+  const s = state[k];
+  const iv = summary(s.intervals);
+  const gapBad = s.intervals.filter((x) => x < GAP_MIN || x > GAP_MAX).length;
+  const holdBad = s.holds.filter((x) => Math.abs(x - HOLD_TARGET) > HOLD_TOL).length;
+  const row = (label, value, cls) =>
+    `<tr><td>${label}</td><td class="v ${cls || ""}">${value}</td></tr>`;
+  document.getElementById("stats-" + k).innerHTML =
+    `<h2>Key ${k}: down&rarr;down intervals &lt; ${STATS_MAX_INTERVAL} ms</h2><table>` +
+    row("count", iv ? iv.n : 0) +
+    row("min", iv ? f1(iv.min) : "&ndash;") +
+    row("max", iv ? f1(iv.max) : "&ndash;") +
+    row("mean", iv ? f1(iv.mean) : "&ndash;") +
+    row("std dev (population)", iv ? f1(iv.sd) : "&ndash;") +
+    row(`outside [${GAP_MIN}, ${GAP_MAX}]`, gapBad, gapBad ? "bad" : (iv ? "ok" : "")) +
+    row(`holds outside ${HOLD_TARGET} &plusmn; ${HOLD_TOL} (of ${s.holds.length})`, holdBad,
+        holdBad ? "bad" : (s.holds.length ? "ok" : "")) +
+    `</table><div class="hint">Pass criteria are the AT table in requirements.md; these are hints.</div>`;
+}
+
+function updateFocus() { focusHint.classList.toggle("show", !document.hasFocus()); }
+
+window.addEventListener("keydown", (e) => onKey(e, "down"));
+window.addEventListener("keyup", (e) => onKey(e, "up"));
+window.addEventListener("focus", updateFocus);
+window.addEventListener("blur", updateFocus);
+focusHint.addEventListener("click", () => { window.focus(); document.body.focus(); updateFocus(); });
+document.getElementById("clear").addEventListener("click", (e) => { reset(); e.target.blur(); });
+setInterval(updateFocus, 500);
+
+reset();
+updateFocus();
+</script>
+</body>
+</html>
