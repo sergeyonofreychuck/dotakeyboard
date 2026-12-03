@@ -297,4 +297,37 @@ SPIKE S3 esp_bt_sleep_disable=ESP_ERR_NOT_SUPPORTED
 - **S4 "before" CONFIRMED**: TX is `ESP_PWR_LVL_P6` (6) on ADV, SCAN and DEFAULT, while the
   library logs "9 dBm". This is the upstream unit bug that P5 fixes (FR-05, R1).
 
-#### S1, S6a: pending (MANUAL, T008 / T010)
+#### S1: pair and type, unpatched 0.6.0 (T008, 2026-12-03): **PASS on Windows 11 and Linux**
+
+Build: `[env:spike]` with P1 reverted in the working tree (upstream 0.6.0 behaviour), switch
+1 OFF, Just Works pairing. Each host was the only one connected; the previous host forgot
+the device first (a bonded host reconnects within ~2 s of a disconnect and keeps the board
+from advertising to others).
+
+| Host | Pairs | Types `1` | Notes |
+|---|---|---|---|
+| Windows 11 | yes | yes | Settings → Bluetooth & devices; no PIN. |
+| Linux | yes | yes | `bluetoothctl pair/trust/connect`. |
+| macOS (extra, not a target OS) | yes | yes | Every press typed `1`. |
+
+#### S6a "without patch" half: granted parameters, unpatched, idle (T008, 2026-12-03)
+
+Read by the spike every 500 ms (`SPIKE CONN`). Log:
+[logs/t008-spike-unpatched.log](logs/t008-spike-unpatched.log).
+
+| Host | After pairing | After 5 s idle (library request) | Held while idle | On the first key after idle |
+|---|---|---|---|---|
+| Windows 11 | 60 ms / 0 / 9.6 s → 7.5 ms / 0 / 3 s | 15 ms / **4** / 6 s | ≥ 60 s | back to 7.5 ms / 0 within ≤ 750 ms (500 ms sampling) |
+| Linux | 48.75 ms / 0 / 420 ms → 7.5 ms / 0 / 3 s | 15 ms / **4** / 6 s | ≥ 60 s | back to 7.5 ms / 0 within ≤ 650 ms |
+| macOS (extra) | 18.75 ms / 0 / 720 ms → 15 ms / 0 / 720 ms | 15 ms / **4** / 6 s | ~110 s, until disconnect | **never**: refused 3 re-requests during ~30 presses ("Host still at latency 4 … (3/3)", then "falling back to 15.00ms"). On a later connection macOS ignored the idle request and stayed at latency 0. |
+
+Format: interval / peripheral latency / supervision timeout.
+
+**Finding**: unpatched, the library's idle power saving (R1) moves every host to latency 4
+after 5 s idle (`HID_IDLE_THRESHOLD_MS`). Windows and Linux restore latency 0 only after a
+key press, so the first press after each pause goes out over the slow link, and a fresh
+connection is already slow before the first key ("Link at latency 4 after connect — waking
+it before the first key"). macOS may keep latency 4 for the whole connection. This is the
+behaviour P1 removes (NFR-04).
+
+#### S6a "with patch" half: pending (MANUAL, T010)
