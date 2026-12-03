@@ -1,0 +1,120 @@
+// Link-loss tests (NFR-08): FR-07, FR-36; data-model.md §2 "link lost", §5.
+#include <unity.h>
+
+#include "harness.h"
+
+using namespace fake;
+using kp::Key;
+using kp::LinkState;
+using kp::Mode;
+
+namespace {
+
+// Starts a double-tap sequence on key 1 (confirmed at t = 125, gap 300) and runs to `until`.
+void startSequence(Harness& h, Ms until) {
+    h.in.sw[0] = true;
+    h.rnd.push(rawForGap(300));
+    h.runUntil(100);
+    h.in.btn[0] = true;
+    h.runUntil(until);
+}
+
+// Link lost at `lossAt` during a sequence, button held, then released and pressed again.
+void checkLossDuringSequence(Ms lossAt, std::size_t callsBeforeLoss) {
+    Harness h;
+    startSequence(h, lossAt);
+    TEST_ASSERT_EQUAL_size_t(callsBeforeLoss, h.sink.calls.size());
+    h.link = LinkState::Waiting;
+    h.runUntil(1000);
+    // FR-36, FR-07: exactly one releaseAll and nothing more from that sequence.
+    TEST_ASSERT_EQUAL_size_t(callsBeforeLoss + 1, h.sink.calls.size());
+    TEST_ASSERT_TRUE(h.sink.last().op == Op::ReleaseAll);
+    TEST_ASSERT_EQUAL_UINT32(lossAt, h.sink.last().t);
+
+    // Still held when the link comes back: nothing until released and pressed again.
+    h.link = LinkState::Ready;
+    h.runUntil(1500);
+    TEST_ASSERT_EQUAL_size_t(callsBeforeLoss + 1, h.sink.calls.size());
+    h.rnd.push(rawForGap(300));
+    h.in.btn[0] = false;
+    h.runUntil(1600);
+    h.in.btn[0] = true;
+    h.runUntil(1600 + DEB + 1);  // just after the new (double-tap) press is confirmed
+    TEST_ASSERT_EQUAL_size_t(callsBeforeLoss + 2, h.sink.calls.size());
+    TEST_ASSERT_TRUE(h.sink.last().op == Op::Down);
+    TEST_ASSERT_EQUAL_UINT32(1600 + DEB, h.sink.last().t);
+}
+
+// FR-36: loss in Gap, Tap1Down and Tap2Down.
+void test_loss_during_gap() { checkLossDuringSequence(250, 2); }
+void test_loss_during_tap1() { checkLossDuringSequence(140, 1); }
+void test_loss_during_tap2() { checkLossDuringSequence(440, 3); }
+
+// FR-07 (mirrors AT-13): single key held, link lost, link back, still held: no key-down.
+void test_loss_with_single_key_held() {
+    Harness h;
+    h.runUntil(100);
+    h.in.btn[0] = true;
+    h.runUntil(500);
+    h.link = LinkState::Waiting;
+    h.runUntil(1000);
+    h.link = LinkState::Ready;
+    h.runUntil(2000);
+    TEST_ASSERT_EQUAL_size_t(2, h.sink.calls.size());
+    TEST_ASSERT_TRUE(h.sink.calls[0].op == Op::Down);
+    TEST_ASSERT_TRUE(h.sink.calls[1].op == Op::ReleaseAll);
+    h.in.btn[0] = false;  // release sends nothing: the key is already released
+    h.runUntil(2100);
+    TEST_ASSERT_EQUAL_size_t(2, h.sink.calls.size());
+    h.in.btn[0] = true;
+    h.runUntil(2200);
+    TEST_ASSERT_EQUAL_size_t(3, h.sink.calls.size());
+    TEST_ASSERT_TRUE(h.sink.last().op == Op::Down);
+    TEST_ASSERT_TRUE(h.sink.last().mode == Mode::Single);
+}
+
+// Ready -> Pairing also counts as a link loss.
+void test_ready_to_pairing_is_loss() {
+    Harness h;
+    h.runUntil(100);
+    h.link = LinkState::Pairing;
+    h.runUntil(200);
+    TEST_ASSERT_EQUAL_size_t(1, h.sink.count(Op::ReleaseAll));
+}
+
+// Waiting <-> Pairing is not a link loss.
+void test_waiting_pairing_changes_are_not_loss() {
+    Harness h;
+    h.link = LinkState::Waiting;
+    h.runUntil(100);
+    h.link = LinkState::Pairing;
+    h.runUntil(200);
+    h.link = LinkState::Waiting;
+    h.runUntil(300);
+    TEST_ASSERT_EQUAL_size_t(0, h.sink.count(Op::ReleaseAll));
+}
+
+// One releaseAll per Ready -> !Ready transition.
+void test_two_losses_two_release_alls() {
+    Harness h;
+    h.runUntil(100);
+    h.link = LinkState::Waiting;
+    h.runUntil(200);
+    h.link = LinkState::Ready;
+    h.runUntil(300);
+    h.link = LinkState::Waiting;
+    h.runUntil(400);
+    TEST_ASSERT_EQUAL_size_t(2, h.sink.count(Op::ReleaseAll));
+}
+
+}  // namespace
+
+void run_link_loss_tests() {
+    RUN_TEST(test_loss_during_gap);
+    RUN_TEST(test_loss_during_tap1);
+    RUN_TEST(test_loss_during_tap2);
+    RUN_TEST(test_loss_with_single_key_held);
+    RUN_TEST(test_ready_to_pairing_is_loss);
+    RUN_TEST(test_waiting_pairing_changes_are_not_loss);
+    RUN_TEST(test_two_losses_two_release_alls);
+}

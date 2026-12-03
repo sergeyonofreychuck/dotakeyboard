@@ -1,4 +1,4 @@
-// Key channel state machine: FR-10, FR-11, FR-20, FR-21, FR-30..FR-36, FR-08
+// Key channel state machine: FR-07, FR-10, FR-11, FR-20, FR-21, FR-30..FR-36, FR-08
 // (data-model.md §2). One per button. Channels share nothing but the HidSink, so they are
 // independent (FR-11).
 #pragma once
@@ -24,7 +24,9 @@ public:
     void step(Edge e, Mode mode, Ms now);
     // FR-21: this channel's switch has just turned ON (debounced).
     void onSwitchOn();
-    // EXTENSION POINT (T038): cancel() on link loss.
+    // FR-07, FR-36: link lost. Emits nothing (the Keypad sends one releaseAll()); a held
+    // button must be released before it can start anything new.
+    void cancel();
 
     State state() const { return state_; }
 

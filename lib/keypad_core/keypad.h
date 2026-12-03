@@ -3,10 +3,12 @@
 // boot gesture. Plain C++ only (NFR-08, Constitution II).
 #pragma once
 
+#include "boot_gesture.h"
 #include "debouncer.h"
 #include "gap_source.h"
 #include "interfaces.h"
 #include "key_channel.h"
+#include "led_logic.h"
 
 namespace kp {
 
@@ -36,7 +38,6 @@ public:
     Outputs tick(const Inputs& in, LinkState link);
 
 private:
-    Timing timing_;
     const Clock& clock_;
     HidSink& sink_;
     EventLog& log_;
@@ -45,7 +46,11 @@ private:
     Debouncer sw_[2];
     GapSource gap_;    // declared before ch_, which hold a reference to it
     KeyChannel ch_[2];
+    StatusLed statusLed_;
+    BootGesture gesture_;
     bool booted_ = false;
+    LinkState prevLink_ = LinkState::Waiting;
+    bool forcePairing_ = false;  // FR-08: gesture fired, link not yet Ready again
 };
 
 }  // namespace kp

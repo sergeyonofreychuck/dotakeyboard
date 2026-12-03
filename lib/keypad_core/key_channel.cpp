@@ -80,4 +80,9 @@ void KeyChannel::onSwitchOn() {
     }
 }
 
+void KeyChannel::cancel() {
+    // FR-07, FR-36: a running sequence or held key is abandoned without further calls.
+    state_ = buttonDown_ ? State::WaitRelease : State::Idle;
+}
+
 }  // namespace kp

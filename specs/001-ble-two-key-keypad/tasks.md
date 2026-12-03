@@ -278,7 +278,7 @@ stuck keys after a link loss, automatic reconnect, and 8 h stability.
 
 ### Tests for User Story 3 (write first, must fail)
 
-- [ ] T035 [US3] Write link-loss tests in `test/test_keypad_core/test_link_loss.cpp`, defining `run_link_loss_tests()`:
+- [X] T035 [US3] Write link-loss tests in `test/test_keypad_core/test_link_loss.cpp`, defining `run_link_loss_tests()`:
   - link goes from `Ready` to `Waiting` during `Gap` → exactly one `releaseAll()`, no further calls from that sequence, and the channel waits for release before a new press works (FR-36, FR-07);
   - the same happens during `Tap1Down` and `Tap2Down`;
   - single mode with K1 held, then link lost → one `releaseAll()`, and after the link returns to `Ready` with the button still held, no `keyDown` until it has been released and pressed again (FR-07; mirrors AT-13);
@@ -305,7 +305,7 @@ stuck keys after a link loss, automatic reconnect, and 8 h stability.
   - in `begin()`, replace `pAdv->setPreferredParams(0x10, 0x20)` with the policy interval from `setLinkPolicy()` (T036) for both arguments.
 
   No radio number is hard-coded in the library: the firmware passes `cfg::TX_POWER_LEVEL`, `cfg::ADV_INTERVAL_MIN_UNITS`, `cfg::ADV_INTERVAL_MAX_UNITS` and `cfg::CONN_INTERVAL_UNITS` (Constitution VI). Mark the changes with `// DOTAKEYPAD P5`. Save the diff as `patches/P5-radio-maximum.patch` and update `UPSTREAM.md`.
-- [ ] T038 [US3] Implement link-loss handling in `lib/keypad_core/keypad.cpp` and `key_channel.cpp`. `Keypad` remembers the previous `LinkState`. On a `Ready → (Waiting|Pairing)` transition it calls `HidSink::releaseAll()` once, then `KeyChannel::cancel()` on both channels. `cancel()` sets the state to `WaitRelease` if `buttonDown`, else `Idle`, and emits nothing. Comment FR-07, FR-36. T035 must pass, and all earlier tests stay green.
+- [X] T038 [US3] Implement link-loss handling in `lib/keypad_core/keypad.cpp` and `key_channel.cpp`. `Keypad` remembers the previous `LinkState`. On a `Ready → (Waiting|Pairing)` transition it calls `HidSink::releaseAll()` once, then `KeyChannel::cancel()` on both channels. `cancel()` sets the state to `WaitRelease` if `buttonDown`, else `Idle`, and emits nothing. Comment FR-07, FR-36. T035 must pass, and all earlier tests stay green.
 - [ ] T039 [US3] Implement `src/radio.h` and `src/radio.cpp` with two functions, and call them from `src/main.cpp` around `kb.begin()` (T019 step 7). Use only `cfg::` constants (NFR-07):
   - `radioPreBegin(kb)`, called right before `kb.begin()`: `kb.setTxPowerLevel(cfg::TX_POWER_LEVEL)`, `kb.setLinkPolicy(cfg::CONN_INTERVAL_UNITS, cfg::CONN_LATENCY, cfg::CONN_TIMEOUT_UNITS, cfg::CONN_MAX_REREQUESTS)`, `kb.setAdvertisingInterval(cfg::ADV_INTERVAL_MIN_UNITS, cfg::ADV_INTERVAL_MAX_UNITS)` and `kb.setConnParamsCallback(onConnParams)` (FR-05, FR-09, NFR-12);
   - `onConnParams` only formats into the log ring buffer `I CONN interval=<x.xx>ms latency=<n> timeout=<n>ms`, at W level if the interval is above `cfg::CONN_INTERVAL_UNITS` or the latency is above `cfg::CONN_LATENCY`, plus `W CONN slower link, re-request <retry>/<cfg::CONN_MAX_REREQUESTS>` when `retry > 0` (FR-09, FR-60);
@@ -330,23 +330,23 @@ power-up clears the bonds.
 
 ### Tests for User Story 4 (write first, must fail)
 
-- [ ] T043 [P] [US4] Write boot-gesture tests in `test/test_keypad_core/test_boot_gesture.cpp`, defining `run_boot_gesture_tests()`:
+- [X] T043 [P] [US4] Write boot-gesture tests in `test/test_keypad_core/test_boot_gesture.cpp`, defining `run_boot_gesture_tests()`:
   - both buttons pressed from the first tick and held → exactly one `clearBonds()` on the tick where `now - boot >= 3000` (FR-08);
   - released at 2999 ms (either button) → no `clearBonds()` ever, and the bonds are kept;
   - only one button held at boot → no `clearBonds()`;
   - both buttons pressed at 100 ms rather than at boot → no `clearBonds()`;
   - no `keyDown` or `keyUp` for either button during or after the gesture until each has been released and pressed again (FR-08);
   - `Outputs.statusLed` switches to the fast pattern on the tick the gesture fires, even while `LinkState` is still `Waiting` (FR-08, FR-43).
-- [ ] T044 [US4] Add status-LED tests to `test/test_keypad_core/test_leds.cpp` inside `run_led_tests()`:
+- [X] T044 [US4] Add status-LED tests to `test/test_keypad_core/test_leds.cpp` inside `run_led_tests()`:
   - `Pairing` → on 125 ms / off 125 ms, `Waiting` → on 500 ms / off 500 ms, `Ready` → always on, each checked over 3 full periods (FR-43);
   - on any `LinkState` change the LED is on in the same tick and the new pattern starts from that tick, so the change is visible within ≤ 100 ms (FR-43);
   - the pattern does not depend on the switches.
 
 ### Implementation for User Story 4
 
-- [ ] T045 [P] [US4] Implement `lib/keypad_core/led_logic.h` and `led_logic.cpp` (`StatusLed`) per data-model.md §6. Fields `pattern` and `phaseStart`. `bool update(LinkState, bool forcePairing, Ms now)`: the pattern is `FastBlink` if `forcePairing` or `Pairing`, `SlowBlink` if `Waiting`, `On` if `Ready`. On a pattern change, `phaseStart = now`. Level = `((now - phaseStart) / half) % 2 == 0`, with half = 125 or 500 ms from `Timing`. Comment FR-43.
-- [ ] T046 [P] [US4] Implement `lib/keypad_core/boot_gesture.h` and `boot_gesture.cpp` per data-model.md §7. States `Armed`, `Holding`, `Fired`, `Aborted`. `void onBoot(bool btn1, bool btn2, Ms now)`. `bool step(Edge e1, Edge e2, Ms now)` returns true exactly once, when the gesture fires. `bool fired()`. Comment FR-08.
-- [ ] T047 [US4] Wire `StatusLed` and `BootGesture` into `lib/keypad_core/keypad.cpp`. On the first tick call `gesture.onBoot(...)` with the stable button states. Each tick, if `gesture.step(...)` returns true, call `HidSink::clearBonds()`. Set `Outputs.statusLed = statusLed.update(link, gesture.fired(), now)`. Once the link next reaches `Ready`, stop forcing pairing (forcePairing = `fired && link != Ready`, latched until first `Ready`). Comment FR-08, FR-43. T043 and T044 must pass.
+- [X] T045 [P] [US4] Implement `lib/keypad_core/led_logic.h` and `led_logic.cpp` (`StatusLed`) per data-model.md §6. Fields `pattern` and `phaseStart`. `bool update(LinkState, bool forcePairing, Ms now)`: the pattern is `FastBlink` if `forcePairing` or `Pairing`, `SlowBlink` if `Waiting`, `On` if `Ready`. On a pattern change, `phaseStart = now`. Level = `((now - phaseStart) / half) % 2 == 0`, with half = 125 or 500 ms from `Timing`. Comment FR-43.
+- [X] T046 [P] [US4] Implement `lib/keypad_core/boot_gesture.h` and `boot_gesture.cpp` per data-model.md §7. States `Armed`, `Holding`, `Fired`, `Aborted`. `void onBoot(bool btn1, bool btn2, Ms now)`. `bool step(Edge e1, Edge e2, Ms now)` returns true exactly once, when the gesture fires. `bool fired()`. Comment FR-08.
+- [X] T047 [US4] Wire `StatusLed` and `BootGesture` into `lib/keypad_core/keypad.cpp`. On the first tick call `gesture.onBoot(...)` with the stable button states. Each tick, if `gesture.step(...)` returns true, call `HidSink::clearBonds()`. Set `Outputs.statusLed = statusLed.update(link, gesture.fired(), now)`. Once the link next reaches `Ready`, stop forcing pairing (forcePairing = `fired && link != Ready`, latched until first `Ready`). Comment FR-08, FR-43. T043 and T044 must pass.
 - [ ] T048 [US4] In `src/ble_hid_sink.cpp`, handle the `ClearBonds` command by calling `kb.clearBonds()`. This also unpairs a host that reconnected during the 3 s, and restarts advertising (research R11). Log `I GEST bonds_cleared`. In `lib/keypad_core/keypad.cpp`, call `EventLog::gesture(fired)` (declared in T011) when the gesture fires or aborts, and implement it in `LogEventLog` (`src/input_task.cpp`) so it logs `I GEST bonds_cleared` or `I GEST aborted`. Comment FR-08, FR-60.
 - [ ] T049 [US4] MANUAL: run AT-20 and AT-16 on Windows 11 and Linux. Check that `LED_BOARD` mirrors `LED_STATUS` throughout. Record the results in `specs/001-ble-two-key-keypad/acceptance-results.md`.
 
