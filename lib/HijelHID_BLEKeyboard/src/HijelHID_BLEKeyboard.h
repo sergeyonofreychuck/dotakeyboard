@@ -205,6 +205,8 @@ public:
     void onDisconnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo, int reason) override;
     void onAuthenticationComplete(NimBLEConnInfo& connInfo) override;
     void onConfirmPassKey(NimBLEConnInfo& connInfo, uint32_t pass_key) override;
+    // DOTAKEYPAD P2 (FR-09): every granted parameter update, on the NimBLE host task.
+    void onConnParamsUpdate(NimBLEConnInfo& connInfo) override;
 private:
     HijelHID_BLEKeyboard* _parent;
 };
@@ -475,6 +477,16 @@ public:
      */
     void setTxPower(uint8_t level);
 
+    // DOTAKEYPAD P5 (FR-05, NFR-12): TX power as an ESP32 power level, applied to ADV, SCAN
+    // and DEFAULT (DEFAULT covers every connection). Before or after begin().
+    void setTxPowerLevel(esp_power_level_t level);
+
+    // DOTAKEYPAD P5 (NFR-12): advertising interval in 0.625 ms units. Call before begin().
+    void setAdvertisingInterval(uint16_t minUnits, uint16_t maxUnits) {
+        _advMinUnits = minUnits;
+        _advMaxUnits = maxUnits;
+    }
+
     /**
      * Set the BLE connection interval in milliseconds. Call before `begin()`.
      * Default: 7.5 ms. Valid range 7.5–1000 ms; values are rounded to the
@@ -488,6 +500,20 @@ public:
      * The host decides whether to accept the requested interval.
      */
     void setConnIntervalMs(uint16_t ms);
+
+    // DOTAKEYPAD P2 (FR-09): the only connection parameters the library ever requests.
+    // Call before begin(). Units: interval 1.25 ms, timeout 10 ms. Requested once after
+    // authentication, and again (at most maxRetries times per connection) whenever the
+    // host grants a longer interval or a higher latency. Never anything slower.
+    void setLinkPolicy(uint16_t itvlUnits, uint16_t latency, uint16_t timeoutUnits,
+                       uint8_t maxRetries);
+
+    // DOTAKEYPAD P3 (FR-60): observer for the granted connection parameters. Called on the
+    // NimBLE host task at connect, after authentication and on every update; must not
+    // block. `retry` is the re-request this update triggers (1..maxRetries), or 0.
+    using ConnParamsCallback = void (*)(uint16_t itvlUnits, uint16_t latency,
+                                        uint16_t timeoutUnits, uint8_t retry);
+    void setConnParamsCallback(ConnParamsCallback cb) { _cbConnParams = cb; }
 
     /**
      * Set the GAP Appearance — the device type hosts may use to pick the icon
@@ -558,6 +584,10 @@ public:
      * Safe to call at any time to clear stuck keys.
      */
     void releaseAll();
+
+    // DOTAKEYPAD P4 (NFR-01, NFR-02): if no report went out for HID_WINDOWS_PRIME_MS,
+    // re-send the current keyboard report once, unchanged and without any delay.
+    void wakeLink();
 
     /**
      * Press and release a keyboard key in one call.
@@ -729,6 +759,12 @@ public:
     void        _onConnect(uint16_t connHandle, const NimBLEAddress& idAddr);
     void        _onDisconnect(uint16_t connHandle);
     void        _onAuthComplete(uint16_t connHandle, bool success);
+    void        _onConnParamsUpdate(uint16_t connHandle, uint16_t itvl, uint16_t latency,
+                                    uint16_t timeout);  // DOTAKEYPAD P2 (FR-09)
+    void        _reportConnParams(uint16_t itvl, uint16_t latency, uint16_t timeout,
+                                  uint8_t retry) {  // DOTAKEYPAD P3 (FR-60)
+        if (_cbConnParams) _cbConnParams(itvl, latency, timeout, retry);
+    }
     void        _onConfirmPassKey(uint32_t passkey);
     void        _onLEDWrite(uint8_t ledByte);
     static void _idleCalloutCb(ble_npl_event* ev);
@@ -800,6 +836,10 @@ private:
                                         // if no report has been sent for HID_WINDOWS_PRIME_MS,
                                         // a zero-report is sent first to absorb the dropped
                                         // packet from the Windows resume handshake.
+    esp_power_level_t _txPower = ESP_PWR_LVL_P9;  // DOTAKEYPAD P5: what is applied (FR-05)
+    uint16_t _advMinUnits = 0x20;                 // DOTAKEYPAD P5: upstream defaults until
+    uint16_t _advMaxUnits = 0x40;                 // setAdvertisingInterval() (NFR-12)
+    void     _applyTxPower();                     // DOTAKEYPAD P5 (FR-05)
     uint8_t  _txPowerLevel;        // current TX power level (1–8). Stored so begin() can
                                    // re-apply it on every end()/begin() restart cycle.
     uint32_t _afterWakeTimeoutMs;  // total time budget for afterWake() across all wait steps
@@ -814,6 +854,12 @@ private:
     uint16_t _lastGoodItvl;        // last interval seen at latency 0 on this connection (0 = none)
     bool     _firstKeyLinkCheck;   // set on authentication: the first key checks the link's latency
                                    // and wakes it first if > 0 (see _checkActiveApplied)
+    // DOTAKEYPAD P2 (FR-09): link policy from setLinkPolicy(). _activeRetries counts the
+    // re-requests made on the current connection.
+    uint16_t _policyItvl;
+    uint16_t _policyLatency;
+    uint16_t _policyTimeout;
+    uint8_t  _policyMaxRetries;
 
     // ── Keyboard Layout ───────────────────────────────────────────────────
     const HIDKeyboardLayout* _layout;  // active layout for write(); default &HIDLayout_US
@@ -852,6 +898,7 @@ private:
     void (*_cbPassKey)(uint32_t);
     void (*_cbPairingComplete)(bool);
     void (*_cbLEDChange)(uint8_t);
+    ConnParamsCallback _cbConnParams = nullptr;  // DOTAKEYPAD P3 (FR-60)
 
     // ── BLE Objects ───────────────────────────────────────────────────────
     NimBLEServer*              _pServer;
@@ -869,7 +916,7 @@ private:
                               uint16_t latency, uint16_t timeout);
     void    _transitionToActive();
     void    _markActiveRequested();
-    void    _checkActiveApplied();
+    bool    _requestPolicy();  // DOTAKEYPAD P2 (FR-09): replaces _checkActiveApplied()
     void    _startIdleTimer();
     void    _stopIdleTimer();
     bool    _pairingWindowOpen() const;

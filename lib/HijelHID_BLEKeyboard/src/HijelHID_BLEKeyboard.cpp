@@ -134,6 +134,9 @@ void HijelHID_Internal::KBServerCallbacks::onConnect(NimBLEServer* pServer, NimB
     // rotating private address, NimBLE has already resolved it to the bonded
     // identity before this callback fires — used by the Manual pairing check.
     _parent->_onConnect(connInfo.getConnHandle(), connInfo.getIdAddress());
+    // DOTAKEYPAD P3 (FR-60): parameters at connect.
+    _parent->_reportConnParams(connInfo.getConnInterval(), connInfo.getConnLatency(),
+                               connInfo.getConnTimeout(), 0);
 }
 
 void HijelHID_Internal::KBServerCallbacks::onDisconnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo, int reason) {
@@ -143,6 +146,12 @@ void HijelHID_Internal::KBServerCallbacks::onDisconnect(NimBLEServer* pServer, N
 
 void HijelHID_Internal::KBServerCallbacks::onAuthenticationComplete(NimBLEConnInfo& connInfo) {
     _parent->_onAuthComplete(connInfo.getConnHandle(), connInfo.isEncrypted());
+}
+
+// DOTAKEYPAD P2 (FR-09)
+void HijelHID_Internal::KBServerCallbacks::onConnParamsUpdate(NimBLEConnInfo& connInfo) {
+    _parent->_onConnParamsUpdate(connInfo.getConnHandle(), connInfo.getConnInterval(),
+                                 connInfo.getConnLatency(), connInfo.getConnTimeout());
 }
 
 void HijelHID_Internal::KBServerCallbacks::onConfirmPassKey(NimBLEConnInfo& connInfo, uint32_t pass_key) {
@@ -270,6 +279,10 @@ HijelHID_BLEKeyboard::HijelHID_BLEKeyboard(const char* deviceName,
       _activeItvl(HID_CONN_INTERVAL),
       _lastGoodItvl(0),
       _firstKeyLinkCheck(false),
+      _policyItvl(HID_CONN_INTERVAL),         // DOTAKEYPAD P2: defaults until setLinkPolicy()
+      _policyLatency(0),
+      _policyTimeout(HID_CONN_TIMEOUT),
+      _policyMaxRetries(HID_ACTIVE_MAX_RETRIES),
       _pairingMode(HIDPairingMode::Auto),
       _pairingOpen(false),
       _pairingStartMs(0),
@@ -410,7 +423,7 @@ void HijelHID_BLEKeyboard::begin() {
             _logN("Using random static BLE address.");
         }
         // Re-apply TX power — not persisted across end()/begin() cycles.
-        setTxPower(_txPowerLevel);
+        _applyTxPower();  // DOTAKEYPAD P5 (FR-05)
         NimBLEDevice::startAdvertising();
         _state = _BLEState::Running;
         _logNf("Advertising as \"%s\". Tap delay: %dms, key gap: %dms.",
@@ -443,7 +456,7 @@ void HijelHID_BLEKeyboard::begin() {
     }
 
     // Apply TX power — must be set after init().
-    setTxPower(_txPowerLevel);
+    _applyTxPower();  // DOTAKEYPAD P5 (FR-05)
 
     // Configure security
     if (_secMode == BLEKeyboardSecurity::Passkey) {
@@ -527,10 +540,12 @@ void HijelHID_BLEKeyboard::begin() {
     ble_svc_gap_device_appearance_set(_appearance);
     pAdv->addServiceUUID(_pHID->getHidService()->getUUID());
     pAdv->addServiceUUID(_pHID->getBatteryService()->getUUID());
-    pAdv->setPreferredParams(0x10, 0x20);  // 20ms min, 40ms max (Android 11 compatible)
+    // DOTAKEYPAD P5 (FR-09, NFR-12): preferred interval = the link policy; advertising
+    // interval from setAdvertisingInterval().
+    pAdv->setPreferredParams(_policyItvl, _policyItvl);
     pAdv->enableScanResponse(true);
-    pAdv->setMinInterval(0x20);
-    pAdv->setMaxInterval(0x40);
+    pAdv->setMinInterval(_advMinUnits);
+    pAdv->setMaxInterval(_advMaxUnits);
 
     // Include device name in scan response so it appears correctly in
     // Bluetooth settings on all hosts (particularly Android).
@@ -817,12 +832,28 @@ void HijelHID_BLEKeyboard::setTxPower(uint8_t level) {
 
     esp_power_level_t pwrLevel = pwrMap[level - 1];
     _txPowerLevel = level;  // always save — begin() re-applies after init if not yet running
+    _txPower = pwrLevel;    // DOTAKEYPAD P5 (FR-05)
     if (NimBLEDevice::isInitialized()) {
-        NimBLEDevice::setPower(pwrLevel);
+        // DOTAKEYPAD P5 (FR-05): upstream passed the enum to setPower(), which takes dBm, so
+        // level 8 (ESP_PWR_LVL_P9 = 7) became 7 dBm, rounded to +6 dBm.
+        _applyTxPower();
         _logNf("TX power set to level %d (%d dBm).", level, ((int)pwrLevel * 3) - 12);
     } else {
         _logNf("TX power level %d stored — will be applied in begin().", level);
     }
+}
+
+// DOTAKEYPAD P5 (FR-05, NFR-12)
+void HijelHID_BLEKeyboard::setTxPowerLevel(esp_power_level_t level) {
+    _txPower = level;
+    if (NimBLEDevice::isInitialized()) _applyTxPower();
+}
+
+// DOTAKEYPAD P5 (FR-05): ADV, SCAN and DEFAULT; DEFAULT covers every connection handle.
+void HijelHID_BLEKeyboard::_applyTxPower() {
+    NimBLEDevice::setPowerLevel(_txPower, ESP_BLE_PWR_TYPE_ADV);
+    NimBLEDevice::setPowerLevel(_txPower, ESP_BLE_PWR_TYPE_SCAN);
+    NimBLEDevice::setPowerLevel(_txPower, ESP_BLE_PWR_TYPE_DEFAULT);
 }
 
 // ─── Connection Interval ──────────────────────────────────────────────────
@@ -850,6 +881,15 @@ void HijelHID_BLEKeyboard::setConnIntervalMs(uint16_t ms) {
     _logNf("Connection interval set to %lu × 1.25ms (%lu.%02lums).",
            (unsigned long)units, (unsigned long)(units * 125 / 100),
            (unsigned long)(units * 125 % 100));
+}
+
+// DOTAKEYPAD P2 (FR-09)
+void HijelHID_BLEKeyboard::setLinkPolicy(uint16_t itvlUnits, uint16_t latency,
+                                         uint16_t timeoutUnits, uint8_t maxRetries) {
+    _policyItvl       = itvlUnits;
+    _policyLatency    = latency;
+    _policyTimeout    = timeoutUnits;
+    _policyMaxRetries = maxRetries;
 }
 
 // ─── Appearance ───────────────────────────────────────────────────────────
@@ -900,7 +940,7 @@ void HijelHID_BLEKeyboard::_transitionToActive() {
     // stay Idle so the next key event retries. Keys are still delivered while
     // Idle — peripheral latency only lets the keyboard skip events, it can
     // always transmit at the next one.
-    if (!_updateConnParams(_activeItvl, _activeItvl, 0, HID_CONN_TIMEOUT)) {
+    if (!_requestPolicy()) {  // DOTAKEYPAD P2 (FR-09)
         return;
     }
     _connState = _ConnState::Active;
@@ -924,101 +964,32 @@ void HijelHID_BLEKeyboard::_markActiveRequested() {
     _activeVerified = false;
 }
 
-// Called on key events while Active. The host decides whether to apply a
-// parameter request (macOS ignores some, iOS refuses intervals below 15ms), so
-// check the connection's actual latency instead of assuming. Latency 0 = applied.
-// Otherwise ask again, at most HID_ACTIVE_MAX_RETRIES times. If the host still
-// has not applied it, fall back (once each, for the rest of this connection):
-//   1. 15ms, if the refused interval was below 15ms (the Apple minimum);
-//   2. the last interval this host was seen using at latency 0.
-// After that keep what the host chose (typing works either way).
-// Reads NimBLE's connection record only — no radio traffic unless re-asking.
-void HijelHID_BLEKeyboard::_checkActiveApplied() {
-    if (_connHandle == BLE_HS_CONN_HANDLE_NONE) return;
+// DOTAKEYPAD P2 (FR-09, NFR-03): upstream _checkActiveApplied() is removed. It ran on key
+// events, blocked 100 ms on the first key after a connect (_firstKeyLinkCheck) and fell back
+// to 15 ms and then to the "last good" interval when the host refused 7.5 ms. The link policy
+// is now enforced from the host's parameter-update events instead (_onConnParamsUpdate), and
+// only the policy values are ever requested.
+bool HijelHID_BLEKeyboard::_requestPolicy() {
+    return _updateConnParams(_policyItvl, _policyItvl, _policyLatency, _policyTimeout);
+}
 
-    // First key after a (re)connect: the library starts in Active, but some
-    // hosts reconnect straight onto idle-style parameters (iOS after light sleep
-    // came back at latency 4). Keys sent then without a wake step can be lost —
-    // same as straight out of idle. If the link is at latency > 0, do the same
-    // wake step as _transitionToActive(): resend the current report, then pause.
-    if (_firstKeyLinkCheck) {
-        _firstKeyLinkCheck = false;
-        ble_gap_conn_desc d;
-        if (ble_gap_conn_find(_connHandle, &d) == 0 && d.conn_latency > 0) {
-            _logNf("Link at latency %u after connect — waking it before the first key.",
-                   (unsigned)d.conn_latency);
-            _sendKeyReport();
-            delay(HID_IDLE_WAKE_PAUSE_MS);
-        }
+// DOTAKEYPAD P2 (FR-09): NimBLE host task. A slower link (longer interval or higher latency
+// than the policy) is re-requested, at most _policyMaxRetries times per connection. A
+// different supervision timeout alone is not a slower link and is not re-requested.
+void HijelHID_BLEKeyboard::_onConnParamsUpdate(uint16_t connHandle, uint16_t itvl,
+                                               uint16_t latency, uint16_t timeout) {
+    if (_cbConnParams) {  // DOTAKEYPAD P3 (FR-60): report every update first
+        const bool reRequest = connHandle == _connHandle &&
+                               (itvl > _policyItvl || latency > _policyLatency) &&
+                               _activeRetries < _policyMaxRetries;
+        _cbConnParams(itvl, latency, timeout, reRequest ? _activeRetries + 1 : 0);
     }
-
-    if (_activeVerified) return;
-    if (millis() - _activeReqMs < HID_ACTIVE_CHECK_MS) return;
-
-    ble_gap_conn_desc desc;
-    if (ble_gap_conn_find(_connHandle, &desc) != 0) return;
-
-    if (desc.conn_latency == 0) {           // host applied the Active parameters
-        _activeVerified = true;
-        _activeRetries  = 0;
-        _lastGoodItvl   = desc.conn_itvl;   // known accepted by this host
-        // Below 15ms a slower interval at latency 0 usually means the host
-        // refused the request and kept its own (iOS keeps 30ms). Try 15ms once.
-        if (_activeItvl < 12 && desc.conn_itvl > 12) {
-            _logNf("Host kept %u.%02ums (asked %u.%02ums) — trying 15.00ms for this connection.",
-                   (unsigned)(desc.conn_itvl * 125 / 100), (unsigned)(desc.conn_itvl * 125 % 100),
-                   (unsigned)(_activeItvl * 125 / 100), (unsigned)(_activeItvl * 125 % 100));
-            _activeItvl     = 12;
-            _activeVerified = false;
-            _activeRetries  = HID_ACTIVE_MAX_RETRIES;   // one check, then fall back
-            _updateConnParams(_activeItvl, _activeItvl, 0, HID_CONN_TIMEOUT);
-            _activeReqMs = millis();
-            return;
-        }
-        if (desc.conn_itvl != _activeItvl) {
-            _logNf("Host chose a %u.%02ums interval (asked %u.%02ums).",
-                   (unsigned)(desc.conn_itvl * 125 / 100), (unsigned)(desc.conn_itvl * 125 % 100),
-                   (unsigned)(_activeItvl * 125 / 100), (unsigned)(_activeItvl * 125 % 100));
-            _activeItvl = desc.conn_itvl;   // ask for what this host accepts from now on
-        }
-        return;
-    }
-
-    if (_activeRetries < HID_ACTIVE_MAX_RETRIES) {
+    if (connHandle != _connHandle) return;
+    const bool slower = itvl > _policyItvl || latency > _policyLatency;
+    if (slower && _activeRetries < _policyMaxRetries) {
         _activeRetries++;
-        _logNf("Host still at latency %u — asking for full rate again (%u/%u).",
-               (unsigned)desc.conn_latency, (unsigned)_activeRetries, (unsigned)HID_ACTIVE_MAX_RETRIES);
-        _updateConnParams(_activeItvl, _activeItvl, 0, HID_CONN_TIMEOUT);
-        _activeReqMs = millis();            // check again after another HID_ACTIVE_CHECK_MS
-        return;
+        _requestPolicy();
     }
-
-    // Re-asks used up: pick a fallback interval the host is more likely to accept.
-    uint16_t next = 0;
-    if (_activeItvl < 12) {
-        next = 12;                          // 15ms — the Apple minimum
-    } else if (_lastGoodItvl != 0 && _lastGoodItvl != _activeItvl) {
-        next = _lastGoodItvl;               // last interval this host accepted
-    }
-
-    if (next == 0) {
-        _activeVerified = true;             // nothing left to try — stop checking
-        _logNf("Host did not apply the requested connection parameters — using %u.%02ums, latency %u.",
-               (unsigned)(desc.conn_itvl * 125 / 100), (unsigned)(desc.conn_itvl * 125 % 100),
-               (unsigned)desc.conn_latency);
-        return;
-    }
-
-    _logNf("Host refused %u.%02ums — falling back to %u.%02ums%s for this connection.",
-           (unsigned)(_activeItvl * 125 / 100), (unsigned)(_activeItvl * 125 % 100),
-           (unsigned)(next * 125 / 100), (unsigned)(next * 125 % 100),
-           (next == _lastGoodItvl) ? " (last accepted)" : "");
-    _activeItvl = next;
-    // A fallback gets one check, no re-asks: if it is refused too, the next
-    // check moves on to the next fallback (or stops).
-    _activeRetries = HID_ACTIVE_MAX_RETRIES;
-    _updateConnParams(_activeItvl, _activeItvl, 0, HID_CONN_TIMEOUT);
-    _activeReqMs = millis();
 }
 
 void HijelHID_BLEKeyboard::_startIdleTimer() {
@@ -1043,11 +1014,9 @@ void HijelHID_BLEKeyboard::press(uint8_t keycode, uint8_t modifiers) {
 
     // Idle → Active transition: apply full-rate params on first keypress.
     // _connState is set to Idle by the idle callout (NimBLE task).
+    // DOTAKEYPAD P2 (FR-09, NFR-03): no link check or idle timer on key events.
     if (_connState == _ConnState::Idle) {
         _transitionToActive();
-    } else if (_connState == _ConnState::Active) {
-        _checkActiveApplied();
-        _startIdleTimer();
     }
 
     if (_isModifier(keycode)) {
@@ -1064,11 +1033,9 @@ void HijelHID_BLEKeyboard::release(uint8_t keycode) {
     if (!_connected) return;
     if (keycode == KEY_NONE) { releaseAll(); return; }
 
+    // DOTAKEYPAD P2 (FR-09, NFR-03): no link check or idle timer on key events.
     if (_connState == _ConnState::Idle) {
         _transitionToActive();
-    } else if (_connState == _ConnState::Active) {
-        _checkActiveApplied();
-        _startIdleTimer();
     }
 
     if (_isModifier(keycode)) {
@@ -1088,11 +1055,9 @@ void HijelHID_BLEKeyboard::release(uint8_t keycode) {
 void HijelHID_BLEKeyboard::press(uint16_t usageId) {
     if (!_connected) return;
 
+    // DOTAKEYPAD P2 (FR-09, NFR-03): no link check or idle timer on key events.
     if (_connState == _ConnState::Idle) {
         _transitionToActive();
-    } else if (_connState == _ConnState::Active) {
-        _checkActiveApplied();
-        _startIdleTimer();
     }
 
     _logVf("press(consumer 0x%04X)", usageId);
@@ -1104,11 +1069,9 @@ void HijelHID_BLEKeyboard::release(uint16_t usageId) {
     (void)usageId;  // parameter kept for API symmetry; consumer release always sends 0x0000
     if (!_connected) return;
 
+    // DOTAKEYPAD P2 (FR-09, NFR-03): no link check or idle timer on key events.
     if (_connState == _ConnState::Idle) {
         _transitionToActive();
-    } else if (_connState == _ConnState::Active) {
-        _checkActiveApplied();
-        _startIdleTimer();
     }
 
     _logV("release(consumer)");
@@ -1121,11 +1084,9 @@ void HijelHID_BLEKeyboard::release(uint16_t usageId) {
 void HijelHID_BLEKeyboard::releaseAll() {
     if (!_connected) return;
 
+    // DOTAKEYPAD P2 (FR-09, NFR-03): no link check or idle timer on key events.
     if (_connState == _ConnState::Idle) {
         _transitionToActive();
-    } else if (_connState == _ConnState::Active) {
-        _checkActiveApplied();
-        _startIdleTimer();
     }
 
     memset(_keyReport, 0, sizeof(_keyReport));
@@ -1539,9 +1500,15 @@ void HijelHID_BLEKeyboard::_onAuthComplete(uint16_t connHandle, bool success) {
                 _lastGoodItvl = desc.conn_itvl;
             }
         }
-        _updateConnParams(_activeItvl, _activeItvl, 0, HID_CONN_TIMEOUT);
+        _requestPolicy();             // DOTAKEYPAD P2 (FR-09): the policy values, once
         _activeRetries = 0;
         _markActiveRequested();
+        {  // DOTAKEYPAD P3 (FR-60): parameters after authentication
+            ble_gap_conn_desc desc;
+            if (_cbConnParams && ble_gap_conn_find(connHandle, &desc) == 0) {
+                _cbConnParams(desc.conn_itvl, desc.conn_latency, desc.supervision_timeout, 0);
+            }
+        }
         _firstKeyLinkCheck = true;   // first key checks the link's real latency
         _startIdleTimer();
         // A device has connected and secured the link — pairing mode ends.
@@ -1587,35 +1554,11 @@ void HijelHID_BLEKeyboard::_sendKeyReport() {
            _keyReport[2], _keyReport[3], _keyReport[4],
            _keyReport[5], _keyReport[6], _keyReport[7]);
 
-    // Windows selectively suspends idle BLE HID devices after ~800ms of
-    // inactivity at the application layer. When suspended, the first notify()
-    // triggers a wakeup — but Windows drops that first packet as part of the
-    // resume handshake. We guard against this in two ways:
-    //
-    // 1. _reportPrimingNeeded — set on construction, disconnect, and beforeSleep().
-    //    Catches the first report after connect or wake.
-    //
-    // 2. _lastReportMs — millis() timestamp of the last sent report. If no report
-    //    has been sent for HID_WINDOWS_PRIME_MS, prime regardless of the flag.
-    //    Catches mid-session suspend cycles (e.g. after a 2s delay between strings).
-    //
-    // In both cases: send a silent zero-report first to absorb the dropped packet,
-    // then send the real report. Skip if the real report is already all zeros.
-    bool needsPrime = _reportPrimingNeeded ||
-                      ((millis() - _lastReportMs) >= HID_WINDOWS_PRIME_MS);
-    if (needsPrime) {
-        bool reportEmpty = true;
-        for (int i = 0; i < HID_KEYBOARD_REPORT_SIZE; i++) {
-            if (_keyReport[i] != 0) { reportEmpty = false; break; }
-        }
-        if (!reportEmpty) {
-            uint8_t empty[HID_KEYBOARD_REPORT_SIZE] = {};
-            _pKeyboardInput->setValue(empty, HID_KEYBOARD_REPORT_SIZE);
-            _pKeyboardInput->notify();
-            delay(50);
-        }
-        _reportPrimingNeeded = false;
-    }
+    // DOTAKEYPAD P4 (NFR-01, NFR-02): the upstream Windows "resume prime" is removed. It sent
+    // an all-zero report and then blocked with delay(50) before the real report whenever no
+    // report had gone out for HID_WINDOWS_PRIME_MS, so every first key after a pause was 50 ms
+    // late and a held key was briefly released (FR-11). The non-blocking, non-destructive
+    // replacement is wakeLink(), which the firmware calls only if spike S5 finds loss (R9).
 
     _pKeyboardInput->setValue(_keyReport, HID_KEYBOARD_REPORT_SIZE);
     // Same retry as before (up to 21 attempts, ~20ms), but a report that still
@@ -1631,6 +1574,17 @@ void HijelHID_BLEKeyboard::_sendKeyReport() {
         _logNf("WARNING: key report dropped — notify() failed %d times (mod=0x%02X key=0x%02X).",
                retries + 1, _keyReport[0], _keyReport[2]);
     }
+    _lastReportMs = millis();
+}
+
+// DOTAKEYPAD P4 (NFR-01, NFR-02): re-send the current, unchanged keyboard report once if no
+// report went out for HID_WINDOWS_PRIME_MS. Never blocks and never changes what the host
+// sees as pressed, so it is safe to call on a raw press before debounce (research R9).
+void HijelHID_BLEKeyboard::wakeLink() {
+    if (_pKeyboardInput == nullptr || !_connected) return;
+    if ((millis() - _lastReportMs) < HID_WINDOWS_PRIME_MS) return;
+    _pKeyboardInput->setValue(_keyReport, HID_KEYBOARD_REPORT_SIZE);
+    _pKeyboardInput->notify();
     _lastReportMs = millis();
 }
 

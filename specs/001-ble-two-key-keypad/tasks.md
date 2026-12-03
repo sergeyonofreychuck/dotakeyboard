@@ -98,7 +98,7 @@ T007, T008 and T010 must pass first.
   - make sure no path sets `_connState = _ConnState::Idle`, so `_transitionToActive()` and its `delay(HID_IDLE_WAKE_PAUSE_MS)` are unreachable.
 
   Mark the changes with `// DOTAKEYPAD P1 (NFR-04, NFR-12)`. Save the diff as `lib/HijelHID_BLEKeyboard/patches/P1-no-idle-power-saving.patch` and add a row to `UPSTREAM.md`. This patch sits in the spike gate because Constitution workflow gate 1 requires the spike to compare granted parameters with and without it.
-- [ ] T010 MANUAL: spike step S6a, "with patch" half (Constitution workflow gate 1, NFR-04, FR-09). Rebuild and flash the spike (`pio run -e spike -t upload`) with P1 applied. On Windows 11 and on Linux, connect, leave idle 60 s, and record the parameters the spike prints every 500 ms. Compare with the unpatched baseline from T008: with P1 the interval and latency must not change during idle. Write the comparison into `research.md` "Spike results". Then record the HID library decision and its evidence (S1, S3, S4, S6a) in `plan.md` under a new "Spike outcome" heading after "Summary" (constitution "Libraries" constraint). **Gate**: if the link still slows down during idle with P1, apply the research R1 switch criteria before continuing.
+- [X] T010 MANUAL: spike step S6a, "with patch" half (Constitution workflow gate 1, NFR-04, FR-09). Rebuild and flash the spike (`pio run -e spike -t upload`) with P1 applied. On Windows 11 and on Linux, connect, leave idle 60 s, and record the parameters the spike prints every 500 ms. Compare with the unpatched baseline from T008: with P1 the interval and latency must not change during idle. Write the comparison into `research.md` "Spike results". Then record the HID library decision and its evidence (S1, S3, S4, S6a) in `plan.md` under a new "Spike outcome" heading after "Summary" (constitution "Libraries" constraint). **Gate**: if the link still slows down during idle with P1, apply the research R1 switch criteria before continuing.
 
 ### Core contracts and test harness
 
@@ -125,7 +125,7 @@ T007, T008 and T010 must pass first.
 
 ### Device pipeline (input → core → HID task) and logging
 
-- [ ] T016 [P] Implement the non-blocking logger in `src/log.h` and `src/log.cpp` per contracts/serial-log.md:
+- [X] T016 [P] Implement the non-blocking logger in `src/log.h` and `src/log.cpp` per contracts/serial-log.md:
   - a fixed array of 64 lines × 120 chars used as a single-consumer ring buffer;
   - `logf(level, tag, ms, fmt, ...)`, safe to call from any task (`portMUX` spinlock around the index update only);
   - formatting into the slot with `vsnprintf` before publishing it;
@@ -135,20 +135,20 @@ T007, T008 and T010 must pass first.
   - `logBegin()`, which starts `Serial.begin(115200)` and the task.
 
   Comment FR-60 ("MUST NOT block the input path").
-- [ ] T017 Implement `src/ble_hid_sink.h` and `src/ble_hid_sink.cpp` with four parts:
+- [X] T017 Implement `src/ble_hid_sink.h` and `src/ble_hid_sink.cpp` with four parts:
   1. `hidQueueCreate()` creates the FreeRTOS command queue (length 32). It is separate from the task so the input task can start, and post, before the BLE stack is up (FR-42).
   2. `class QueueHidSink : public kp::HidSink` posts `HidCommand {op, key, mode, tCore}` (data-model.md §8) to that queue with timeout 0. On overflow it logs `E SYS hid_queue_overflow`.
   3. `hidTaskStart(HijelHID_BLEKeyboard&)` creates the `hid` task (priority 6, core 1, stack 4096), which is the **only** code that calls the HID library after `setup()`. Each loop: `xQueueReceive` with a 10 ms timeout. For `KeyDown`/`KeyUp`, if `kb.isPaired()` is false, log `I KEY <1|2> <down|up> dropped (not ready)` and drop the command (FR-06); otherwise call `kb.press(KEY_1|KEY_2)` / `kb.release(...)` and log `I KEY <n> <down|up> mode=<single|double> t0=<tCore>`, using as the line timestamp `millis()` taken right after the call returns, when the report has been handed to the BLE stack. The difference between the timestamp and `t0` is the NFR-01 latency. `ReleaseAll` calls `kb.releaseAll()` and logs `I KEY release_all reason=link_lost`. `ClearBonds` and `Wake` stay as TODO stubs owned by T048 and T032.
   4. After each loop, compute `LinkState`: `Ready` if `kb.isPaired()`, else `Waiting` if `kb.isBonded()`, else `Pairing`. Publish it through a `std::atomic<kp::LinkState>` read by `getLinkState()`. The atomic starts as `Waiting` (slow blink) until the `hid` task publishes its first value, because the input task runs before the BLE stack is up (FR-43). On changes of `isConnected()`/`isPaired()`, log `I BLE connected`, `I BLE authenticated`, `I BLE disconnected`, and `I BLE advertising bonds=<n>` whenever the device is not connected (FR-60).
 
   Register the task with `esp_task_wdt_add(nullptr)` and call `esp_task_wdt_reset()` each loop (NFR-05).
-- [ ] T018 Implement `src/input_task.h` and `src/input_task.cpp`:
+- [X] T018 Implement `src/input_task.h` and `src/input_task.cpp`:
   - `class MillisClock : public kp::Clock` (returns `millis()`) and `class EspRandom : public kp::Random` (returns `esp_random()`; FR-32);
   - `class LogEventLog : public kp::EventLog`, which logs `I SW <1|2> <on|off>` (FR-60);
   - `inputTaskStart(...)` creates the `input` task (priority 5, core 1, stack 4096). It loops on `vTaskDelayUntil` with `pdMS_TO_TICKS(cfg::INPUT_PERIOD_MS)` (1 ms; NFR-03). Each tick it reads the four inputs with `digitalRead`, converting LOW → true (FR-50), calls `keypad.tick(inputs, getLinkState())`, and writes `Outputs` to the four LED pins with `digitalWrite`. `LED_BOARD` gets the same level as `LED_STATUS` (FR-43). It registers with the task watchdog and resets it every tick (NFR-05).
 
   The `Timing` struct is filled only from `cfg::` constants.
-- [ ] T019 Implement `src/main.cpp` `setup()` in this order, with requirement IDs in comments:
+- [X] T019 Implement `src/main.cpp` `setup()` in this order, with requirement IDs in comments:
   1. `setCpuFrequencyMhz(cfg::CPU_FREQ_MHZ)` (NFR-12).
   2. `pinMode(OUTPUT)` and `digitalWrite(LOW)` on all four LED pins before anything else visible (FR-42).
   3. `pinMode(INPUT_PULLUP)` on both buttons and both switches (FR-50).
@@ -238,7 +238,7 @@ key-down to key-down). The mode LEDs follow the switches.
 ### Implementation for User Story 2
 
 - [X] T028 [P] [US2] Implement `lib/keypad_core/gap_source.h` and `gap_source.cpp` per data-model.md §3. `GapSource(Random&, Ms min, Ms max)`; `Ms draw()` uses rejection sampling: `range = max - min + 1`; `limit = 2^32 - (2^32 % range)`, computed in `uint64_t`; redraw while `r >= limit`; return `min + r % range`. Comment FR-32. T025 must pass.
-- [ ] T029 [US2] Patch P4 in `lib/HijelHID_BLEKeyboard/src/HijelHID_BLEKeyboard.cpp` and `.h` (research R1, P4):
+- [X] T029 [US2] Patch P4 in `lib/HijelHID_BLEKeyboard/src/HijelHID_BLEKeyboard.cpp` and `.h` (research R1, P4):
   - in `_sendKeyReport()`, delete the whole `needsPrime` block (the all-zero report and `delay(50)`), keep the notify retry loop, and keep updating `_lastReportMs`;
   - add a public `void wakeLink();` that, when `_connected` and `millis() - _lastReportMs >= HID_WINDOWS_PRIME_MS`, calls `_pKeyboardInput->setValue(_keyReport, HID_KEYBOARD_REPORT_SIZE)` and `notify()` once, without a delay, and updates `_lastReportMs`.
 
@@ -288,7 +288,7 @@ stuck keys after a link loss, automatic reconnect, and 8 h stability.
 
 ### Implementation for User Story 3
 
-- [ ] T036 [US3] Patch P2 and P3 in `lib/HijelHID_BLEKeyboard/src/HijelHID_BLEKeyboard.h` and `.cpp` (research R1, FR-09, FR-60, NFR-07):
+- [X] T036 [US3] Patch P2 and P3 in `lib/HijelHID_BLEKeyboard/src/HijelHID_BLEKeyboard.h` and `.cpp` (research R1, FR-09, FR-60, NFR-07):
   - Add the public API `void setLinkPolicy(uint16_t itvlUnits, uint16_t latency, uint16_t timeoutUnits, uint8_t maxRetries);`, to be called before `begin()`. It stores the four values in members; every connection-parameter request in the library uses only these members. The library's own `HID_CONN_TIMEOUT`, `HID_ACTIVE_MAX_RETRIES` and interval defaults are no longer used for requests. The firmware passes the `cfg::CONN_*` values, so `include/config.h` stays the only source (Constitution VI).
   - In `press()`, `release()` and the consumer overloads, remove the calls to `_checkActiveApplied()` and `_startIdleTimer()`.
   - Make `_checkActiveApplied()` unused: delete it with the 15 ms and "last good" fallbacks, and delete the `_firstKeyLinkCheck` block with its `delay(HID_IDLE_WAKE_PAUSE_MS)`.
@@ -299,21 +299,21 @@ stuck keys after a link loss, automatic reconnect, and 8 h stability.
   - The library must never request an interval above the policy interval or a latency above the policy latency.
 
   Mark the changes with `// DOTAKEYPAD P2 (FR-09)` and `// DOTAKEYPAD P3 (FR-60)`. Save the diffs as `patches/P2-fast-link-policy.patch` and `patches/P3-conn-params-callback.patch`, and update `UPSTREAM.md`.
-- [ ] T037 [US3] Patch P5 in `lib/HijelHID_BLEKeyboard/src/HijelHID_BLEKeyboard.h` and `.cpp` (research R1, R6, FR-05, NFR-07, NFR-12):
+- [X] T037 [US3] Patch P5 in `lib/HijelHID_BLEKeyboard/src/HijelHID_BLEKeyboard.h` and `.cpp` (research R1, R6, FR-05, NFR-07, NFR-12):
   - add the public API `void setTxPowerLevel(esp_power_level_t level);`. It stores the level and, once NimBLE is initialised, calls `NimBLEDevice::setPowerLevel(level, ESP_BLE_PWR_TYPE_ADV)`, `(…, ESP_BLE_PWR_TYPE_SCAN)` and `(…, ESP_BLE_PWR_TYPE_DEFAULT)`. `begin()` applies the stored level right after `NimBLEDevice::init()`. Fix the upstream `setTxPower()` the same way (it calls `NimBLEDevice::setPower()`, which takes dBm), so no path sets the wrong power;
   - add the public API `void setAdvertisingInterval(uint16_t minUnits, uint16_t maxUnits);`, called before `begin()`. `begin()` passes the stored values to `pAdv->setMinInterval()` and `pAdv->setMaxInterval()`, replacing the upstream `0x20`/`0x40`;
   - in `begin()`, replace `pAdv->setPreferredParams(0x10, 0x20)` with the policy interval from `setLinkPolicy()` (T036) for both arguments.
 
   No radio number is hard-coded in the library: the firmware passes `cfg::TX_POWER_LEVEL`, `cfg::ADV_INTERVAL_MIN_UNITS`, `cfg::ADV_INTERVAL_MAX_UNITS` and `cfg::CONN_INTERVAL_UNITS` (Constitution VI). Mark the changes with `// DOTAKEYPAD P5`. Save the diff as `patches/P5-radio-maximum.patch` and update `UPSTREAM.md`.
 - [X] T038 [US3] Implement link-loss handling in `lib/keypad_core/keypad.cpp` and `key_channel.cpp`. `Keypad` remembers the previous `LinkState`. On a `Ready → (Waiting|Pairing)` transition it calls `HidSink::releaseAll()` once, then `KeyChannel::cancel()` on both channels. `cancel()` sets the state to `WaitRelease` if `buttonDown`, else `Idle`, and emits nothing. Comment FR-07, FR-36. T035 must pass, and all earlier tests stay green.
-- [ ] T039 [US3] Implement `src/radio.h` and `src/radio.cpp` with two functions, and call them from `src/main.cpp` around `kb.begin()` (T019 step 7). Use only `cfg::` constants (NFR-07):
+- [X] T039 [US3] Implement `src/radio.h` and `src/radio.cpp` with two functions, and call them from `src/main.cpp` around `kb.begin()` (T019 step 7). Use only `cfg::` constants (NFR-07):
   - `radioPreBegin(kb)`, called right before `kb.begin()`: `kb.setTxPowerLevel(cfg::TX_POWER_LEVEL)`, `kb.setLinkPolicy(cfg::CONN_INTERVAL_UNITS, cfg::CONN_LATENCY, cfg::CONN_TIMEOUT_UNITS, cfg::CONN_MAX_REREQUESTS)`, `kb.setAdvertisingInterval(cfg::ADV_INTERVAL_MIN_UNITS, cfg::ADV_INTERVAL_MAX_UNITS)` and `kb.setConnParamsCallback(onConnParams)` (FR-05, FR-09, NFR-12);
   - `onConnParams` only formats into the log ring buffer `I CONN interval=<x.xx>ms latency=<n> timeout=<n>ms`, at W level if the interval is above `cfg::CONN_INTERVAL_UNITS` or the latency is above `cfg::CONN_LATENCY`, plus `W CONN slower link, re-request <retry>/<cfg::CONN_MAX_REREQUESTS>` when `retry > 0` (FR-09, FR-60);
   - `radioPostBegin(kb)`, called right after `kb.begin()`: read `NimBLEDevice::getPowerLevel()` for ADV, SCAN and DEFAULT and log `I BOOT tx adv=P<n> scan=P<n> default=P<n>`, or `E BOOT tx …` if any value differs from `cfg::TX_POWER_LEVEL` (FR-05, research R6). Then call `esp_bt_sleep_disable()` and log `I BOOT modem_sleep=off (esp_bt_sleep_disable=<esp_err_to_name>)`, at W level if the result is neither `ESP_OK` nor `ESP_ERR_NOT_SUPPORTED` (NFR-12, research R4);
   - a compile-time guard at the top of `radio.cpp`: `#include "sdkconfig.h"` and `#if defined(CONFIG_BTDM_CTRL_MODEM_SLEEP) && CONFIG_BTDM_CTRL_MODEM_SLEEP` → `#error "Bluetooth modem sleep is compiled in (NFR-12, Constitution IV)"`. The build then fails if the `custom_sdkconfig` setting is ever lost;
   - after authentication, the `hid` task logs `I CONN tx=P<n>` from `esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_CONN_HDL0)` (`E` if it differs from `cfg::TX_POWER_LEVEL`).
 
-- [ ] T040 [US3] In `src/ble_hid_sink.cpp`, make sure the `hid` task drops `KeyDown`/`KeyUp` commands that arrive while not `isPaired()` (FR-06), handles the core's `ReleaseAll` (FR-07), and logs `I BLE disconnected` followed by `I BLE advertising bonds=<n>` after a disconnect. The library restarts advertising itself, with no timeout, so a bonded host reconnects with no user action (FR-04, NFR-06, NFR-12). Confirm by code reading that `NimBLEDevice::startAdvertising()` is called with the default duration 0 (forever) in the vendored library, and note the finding in `research.md`.
+- [X] T040 [US3] In `src/ble_hid_sink.cpp`, make sure the `hid` task drops `KeyDown`/`KeyUp` commands that arrive while not `isPaired()` (FR-06), handles the core's `ReleaseAll` (FR-07), and logs `I BLE disconnected` followed by `I BLE advertising bonds=<n>` after a disconnect. The library restarts advertising itself, with no timeout, so a bonded host reconnects with no user action (FR-04, NFR-06, NFR-12). Confirm by code reading that `NimBLEDevice::startAdvertising()` is called with the default duration 0 (forever) in the vendored library, and note the finding in `research.md`.
 - [ ] T041 [US3] MANUAL: run spike step S6b with the full firmware (P1–P5; FR-05, FR-09, NFR-04, NFR-12). Connect to Windows 11 and to Linux, leave idle 60 s, and check that the log shows the `CONN … latency=0` lines from connect and authentication and no further `CONN` line while idle. Compare with the unpatched baseline from T008 and the P1-only result from T010, and record S4 "after": TX readback `P9` on ADV, SCAN, DEFAULT and the connection. Write both into `research.md` "Spike results".
 - [ ] T042 [US3] MANUAL (FR-04, FR-07, NFR-04, NFR-05, NFR-06, NFR-12): run AT-03, AT-13, AT-15, AT-21 and AT-17 on Windows 11 and Linux, then start AT-18 (8 h soak; AT-04 and AT-06 at the start and the end; check that `millis` in the last log line shows no reset). Record everything in `specs/001-ble-two-key-keypad/acceptance-results.md`.
 
@@ -347,7 +347,7 @@ power-up clears the bonds.
 - [X] T045 [P] [US4] Implement `lib/keypad_core/led_logic.h` and `led_logic.cpp` (`StatusLed`) per data-model.md §6. Fields `pattern` and `phaseStart`. `bool update(LinkState, bool forcePairing, Ms now)`: the pattern is `FastBlink` if `forcePairing` or `Pairing`, `SlowBlink` if `Waiting`, `On` if `Ready`. On a pattern change, `phaseStart = now`. Level = `((now - phaseStart) / half) % 2 == 0`, with half = 125 or 500 ms from `Timing`. Comment FR-43.
 - [X] T046 [P] [US4] Implement `lib/keypad_core/boot_gesture.h` and `boot_gesture.cpp` per data-model.md §7. States `Armed`, `Holding`, `Fired`, `Aborted`. `void onBoot(bool btn1, bool btn2, Ms now)`. `bool step(Edge e1, Edge e2, Ms now)` returns true exactly once, when the gesture fires. `bool fired()`. Comment FR-08.
 - [X] T047 [US4] Wire `StatusLed` and `BootGesture` into `lib/keypad_core/keypad.cpp`. On the first tick call `gesture.onBoot(...)` with the stable button states. Each tick, if `gesture.step(...)` returns true, call `HidSink::clearBonds()`. Set `Outputs.statusLed = statusLed.update(link, gesture.fired(), now)`. Once the link next reaches `Ready`, stop forcing pairing (forcePairing = `fired && link != Ready`, latched until first `Ready`). Comment FR-08, FR-43. T043 and T044 must pass.
-- [ ] T048 [US4] In `src/ble_hid_sink.cpp`, handle the `ClearBonds` command by calling `kb.clearBonds()`. This also unpairs a host that reconnected during the 3 s, and restarts advertising (research R11). Log `I GEST bonds_cleared`. In `lib/keypad_core/keypad.cpp`, call `EventLog::gesture(fired)` (declared in T011) when the gesture fires or aborts, and implement it in `LogEventLog` (`src/input_task.cpp`) so it logs `I GEST bonds_cleared` or `I GEST aborted`. Comment FR-08, FR-60.
+- [X] T048 [US4] In `src/ble_hid_sink.cpp`, handle the `ClearBonds` command by calling `kb.clearBonds()`. This also unpairs a host that reconnected during the 3 s, and restarts advertising (research R11). Log `I GEST bonds_cleared`. In `lib/keypad_core/keypad.cpp`, call `EventLog::gesture(fired)` (declared in T011) when the gesture fires or aborts, and implement it in `LogEventLog` (`src/input_task.cpp`) so it logs `I GEST bonds_cleared` or `I GEST aborted`. Comment FR-08, FR-60.
 - [ ] T049 [US4] MANUAL: run AT-20 and AT-16 on Windows 11 and Linux. Check that `LED_BOARD` mirrors `LED_STATUS` throughout. Record the results in `specs/001-ble-two-key-keypad/acceptance-results.md`.
 
 **Checkpoint**: The status LED and pairing reset work, and earlier stories still pass.

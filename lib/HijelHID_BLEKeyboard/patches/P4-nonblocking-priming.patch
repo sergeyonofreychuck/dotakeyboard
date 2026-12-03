@@ -1,0 +1,78 @@
+diff --git a/src/HijelHID_BLEKeyboard.cpp b/src/HijelHID_BLEKeyboard.cpp
+index 690d4a4..63b241a 100644
+--- a/src/HijelHID_BLEKeyboard.cpp
++++ b/src/HijelHID_BLEKeyboard.cpp
+@@ -1587,35 +1587,11 @@ void HijelHID_BLEKeyboard::_sendKeyReport() {
+            _keyReport[2], _keyReport[3], _keyReport[4],
+            _keyReport[5], _keyReport[6], _keyReport[7]);
+ 
+-    // Windows selectively suspends idle BLE HID devices after ~800ms of
+-    // inactivity at the application layer. When suspended, the first notify()
+-    // triggers a wakeup — but Windows drops that first packet as part of the
+-    // resume handshake. We guard against this in two ways:
+-    //
+-    // 1. _reportPrimingNeeded — set on construction, disconnect, and beforeSleep().
+-    //    Catches the first report after connect or wake.
+-    //
+-    // 2. _lastReportMs — millis() timestamp of the last sent report. If no report
+-    //    has been sent for HID_WINDOWS_PRIME_MS, prime regardless of the flag.
+-    //    Catches mid-session suspend cycles (e.g. after a 2s delay between strings).
+-    //
+-    // In both cases: send a silent zero-report first to absorb the dropped packet,
+-    // then send the real report. Skip if the real report is already all zeros.
+-    bool needsPrime = _reportPrimingNeeded ||
+-                      ((millis() - _lastReportMs) >= HID_WINDOWS_PRIME_MS);
+-    if (needsPrime) {
+-        bool reportEmpty = true;
+-        for (int i = 0; i < HID_KEYBOARD_REPORT_SIZE; i++) {
+-            if (_keyReport[i] != 0) { reportEmpty = false; break; }
+-        }
+-        if (!reportEmpty) {
+-            uint8_t empty[HID_KEYBOARD_REPORT_SIZE] = {};
+-            _pKeyboardInput->setValue(empty, HID_KEYBOARD_REPORT_SIZE);
+-            _pKeyboardInput->notify();
+-            delay(50);
+-        }
+-        _reportPrimingNeeded = false;
+-    }
++    // DOTAKEYPAD P4 (NFR-01, NFR-02): the upstream Windows "resume prime" is removed. It sent
++    // an all-zero report and then blocked with delay(50) before the real report whenever no
++    // report had gone out for HID_WINDOWS_PRIME_MS, so every first key after a pause was 50 ms
++    // late and a held key was briefly released (FR-11). The non-blocking, non-destructive
++    // replacement is wakeLink(), which the firmware calls only if spike S5 finds loss (R9).
+ 
+     _pKeyboardInput->setValue(_keyReport, HID_KEYBOARD_REPORT_SIZE);
+     // Same retry as before (up to 21 attempts, ~20ms), but a report that still
+@@ -1634,6 +1610,17 @@ void HijelHID_BLEKeyboard::_sendKeyReport() {
+     _lastReportMs = millis();
+ }
+ 
++// DOTAKEYPAD P4 (NFR-01, NFR-02): re-send the current, unchanged keyboard report once if no
++// report went out for HID_WINDOWS_PRIME_MS. Never blocks and never changes what the host
++// sees as pressed, so it is safe to call on a raw press before debounce (research R9).
++void HijelHID_BLEKeyboard::wakeLink() {
++    if (_pKeyboardInput == nullptr || !_connected) return;
++    if ((millis() - _lastReportMs) < HID_WINDOWS_PRIME_MS) return;
++    _pKeyboardInput->setValue(_keyReport, HID_KEYBOARD_REPORT_SIZE);
++    _pKeyboardInput->notify();
++    _lastReportMs = millis();
++}
++
+ void HijelHID_BLEKeyboard::_sendConsumerReport(uint16_t usageId) {
+     if (_pConsumerInput == nullptr || !_connected) return;
+     uint8_t report[HID_CONSUMER_REPORT_SIZE];
+diff --git a/src/HijelHID_BLEKeyboard.h b/src/HijelHID_BLEKeyboard.h
+index 413fc03..e760f71 100644
+--- a/src/HijelHID_BLEKeyboard.h
++++ b/src/HijelHID_BLEKeyboard.h
+@@ -559,6 +559,10 @@ public:
+      */
+     void releaseAll();
+ 
++    // DOTAKEYPAD P4 (NFR-01, NFR-02): if no report went out for HID_WINDOWS_PRIME_MS,
++    // re-send the current keyboard report once, unchanged and without any delay.
++    void wakeLink();
++
+     /**
+      * Press and release a keyboard key in one call.
+      *

@@ -28,6 +28,19 @@ Technical approach:
 - Bluetooth modem sleep is on in the stock framework build and is turned off through
   `custom_sdkconfig` (R4).
 
+## Spike outcome
+
+**Decision (2026-12-03)**: keep HijelHID_BLEKeyboard 0.6.0 on NimBLE-Arduino 2.5.2, vendored
+with patches P1–P5 (R1). No R1 switch criterion was met, so fallback 1 (NimBLE direct) is
+not needed. Evidence, recorded in [research.md "Spike results"](research.md#spike-results):
+
+| Step | Result |
+|---|---|
+| S1 | Unpatched library pairs (Just Works) and types `1` on Windows 11 and Linux (T008); also on macOS. |
+| S3 | Modem sleep compiled out via `custom_sdkconfig`; `esp_bt_sleep_disable()` returns `ESP_ERR_NOT_SUPPORTED` (T007). Needs platform 55.03.313 (R3). |
+| S4 | TX readback is `ESP_PWR_LVL_P6` while the library logs 9 dBm: upstream unit bug confirmed, so P5 is needed (T007). |
+| S6a | Unpatched, every host moves to latency 4 / 6 s after 5 s idle (macOS never returns to latency 0). With P1, Windows 11 and Linux hold 7.5 ms / latency 0 / 3 s through ≥ 60 s idle (T008, T010). |
+
 ## Technical Context
 
 **Language/Version**: C++17 (`-std=gnu++17`). GCC (xtensa-esp-elf, from pioarduino) for the

@@ -38,6 +38,12 @@ Each one exists because the unmodified library breaks a MUST.
   through GAP (which also drops a live link) and restarts advertising. That is what FR-08
   needs after `begin()`.
 - `tap()` and `print()` use `delay()` and are never called (NFR-03, requirements §7.3).
+- Advertising never times out (T040, code reading, 2026-12-03): every call in the vendored
+  library is `NimBLEDevice::startAdvertising()` with no argument (`begin()` first-time and
+  restart paths, `clearBonds()`, `_onDisconnect()`), and NimBLE-Arduino 2.5.2 declares
+  `startAdvertising(uint32_t duration = 0)`, where 0 means forever. `_onDisconnect()` restarts
+  it whenever the stack is running, so a bonded host reconnects with no user action (FR-04,
+  NFR-06, NFR-12).
 
 **Switch criteria to fallback 1** (HID directly on NimBLE-Arduino `NimBLEHIDDevice`): the spike
 fails to pair or type on Windows 11 or Linux; or any of P1–P5 cannot be made to work in about
@@ -330,4 +336,19 @@ connection is already slow before the first key ("Link at latency 4 after connec
 it before the first key"). macOS may keep latency 4 for the whole connection. This is the
 behaviour P1 removes (NFR-04).
 
-#### S6a "with patch" half: pending (MANUAL, T010)
+#### S6a "with patch" half: P1 only, idle (T010, 2026-12-03): **PASS on Windows 11 and Linux**
+
+Same spike, rebuilt with P1. Log: [logs/t010-spike-p1.log](logs/t010-spike-p1.log).
+
+| Host | Granted after authentication | Idle | Change during idle |
+|---|---|---|---|
+| Windows 11 (bonded reconnect after reflash) | 15 ms / 4 / 6 s (the host's cached values) → 7.5 ms / 0 / 3 s within 0.5 s | ~5 min (22:09:23–22:15:02) | **none** |
+| Linux (fresh pairing) | 48.75 ms / 0 / 420 ms → 7.5 ms / 0 / 3 s | 62 s | **none** |
+
+**Comparison with the unpatched baseline (T008)**: unpatched, both hosts were at latency 4 /
+6 s timeout from 5 s idle onwards. With P1 the link keeps 7.5 ms / latency 0 / 3 s for the
+whole idle period. Gate passed: no R1 switch needed.
+
+**Note for P2**: a bonded Windows host resumes with the parameters of its previous connection
+(here the slow idle ones), so the request after authentication (kept by P2) is what restores
+full rate.

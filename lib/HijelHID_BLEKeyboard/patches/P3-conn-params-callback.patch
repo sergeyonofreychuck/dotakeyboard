@@ -1,0 +1,78 @@
+diff --git a/src/HijelHID_BLEKeyboard.cpp b/src/HijelHID_BLEKeyboard.cpp
+index 9bfb063..1e23377 100644
+--- a/src/HijelHID_BLEKeyboard.cpp
++++ b/src/HijelHID_BLEKeyboard.cpp
+@@ -134,6 +134,9 @@ void HijelHID_Internal::KBServerCallbacks::onConnect(NimBLEServer* pServer, NimB
+     // rotating private address, NimBLE has already resolved it to the bonded
+     // identity before this callback fires — used by the Manual pairing check.
+     _parent->_onConnect(connInfo.getConnHandle(), connInfo.getIdAddress());
++    // DOTAKEYPAD P3 (FR-60): parameters at connect.
++    _parent->_reportConnParams(connInfo.getConnInterval(), connInfo.getConnLatency(),
++                               connInfo.getConnTimeout(), 0);
+ }
+ 
+ void HijelHID_Internal::KBServerCallbacks::onDisconnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo, int reason) {
+@@ -957,7 +960,12 @@ bool HijelHID_BLEKeyboard::_requestPolicy() {
+ // different supervision timeout alone is not a slower link and is not re-requested.
+ void HijelHID_BLEKeyboard::_onConnParamsUpdate(uint16_t connHandle, uint16_t itvl,
+                                                uint16_t latency, uint16_t timeout) {
+-    (void)timeout;
++    if (_cbConnParams) {  // DOTAKEYPAD P3 (FR-60): report every update first
++        const bool reRequest = connHandle == _connHandle &&
++                               (itvl > _policyItvl || latency > _policyLatency) &&
++                               _activeRetries < _policyMaxRetries;
++        _cbConnParams(itvl, latency, timeout, reRequest ? _activeRetries + 1 : 0);
++    }
+     if (connHandle != _connHandle) return;
+     const bool slower = itvl > _policyItvl || latency > _policyLatency;
+     if (slower && _activeRetries < _policyMaxRetries) {
+@@ -1477,6 +1485,12 @@ void HijelHID_BLEKeyboard::_onAuthComplete(uint16_t connHandle, bool success) {
+         _requestPolicy();             // DOTAKEYPAD P2 (FR-09): the policy values, once
+         _activeRetries = 0;
+         _markActiveRequested();
++        {  // DOTAKEYPAD P3 (FR-60): parameters after authentication
++            ble_gap_conn_desc desc;
++            if (_cbConnParams && ble_gap_conn_find(connHandle, &desc) == 0) {
++                _cbConnParams(desc.conn_itvl, desc.conn_latency, desc.supervision_timeout, 0);
++            }
++        }
+         _firstKeyLinkCheck = true;   // first key checks the link's real latency
+         _startIdleTimer();
+         // A device has connected and secured the link — pairing mode ends.
+diff --git a/src/HijelHID_BLEKeyboard.h b/src/HijelHID_BLEKeyboard.h
+index 8f12238..a85534a 100644
+--- a/src/HijelHID_BLEKeyboard.h
++++ b/src/HijelHID_BLEKeyboard.h
+@@ -498,6 +498,13 @@ public:
+     void setLinkPolicy(uint16_t itvlUnits, uint16_t latency, uint16_t timeoutUnits,
+                        uint8_t maxRetries);
+ 
++    // DOTAKEYPAD P3 (FR-60): observer for the granted connection parameters. Called on the
++    // NimBLE host task at connect, after authentication and on every update; must not
++    // block. `retry` is the re-request this update triggers (1..maxRetries), or 0.
++    using ConnParamsCallback = void (*)(uint16_t itvlUnits, uint16_t latency,
++                                        uint16_t timeoutUnits, uint8_t retry);
++    void setConnParamsCallback(ConnParamsCallback cb) { _cbConnParams = cb; }
++
+     /**
+      * Set the GAP Appearance — the device type hosts may use to pick the icon
+      * shown in Bluetooth settings. Call before `begin()`; calls after the
+@@ -744,6 +751,10 @@ public:
+     void        _onAuthComplete(uint16_t connHandle, bool success);
+     void        _onConnParamsUpdate(uint16_t connHandle, uint16_t itvl, uint16_t latency,
+                                     uint16_t timeout);  // DOTAKEYPAD P2 (FR-09)
++    void        _reportConnParams(uint16_t itvl, uint16_t latency, uint16_t timeout,
++                                  uint8_t retry) {  // DOTAKEYPAD P3 (FR-60)
++        if (_cbConnParams) _cbConnParams(itvl, latency, timeout, retry);
++    }
+     void        _onConfirmPassKey(uint32_t passkey);
+     void        _onLEDWrite(uint8_t ledByte);
+     static void _idleCalloutCb(ble_npl_event* ev);
+@@ -873,6 +884,7 @@ private:
+     void (*_cbPassKey)(uint32_t);
+     void (*_cbPairingComplete)(bool);
+     void (*_cbLEDChange)(uint8_t);
++    ConnParamsCallback _cbConnParams = nullptr;  // DOTAKEYPAD P3 (FR-60)
+ 
+     // ── BLE Objects ───────────────────────────────────────────────────────
+     NimBLEServer*              _pServer;

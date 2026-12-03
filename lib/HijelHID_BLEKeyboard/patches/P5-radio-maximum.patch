@@ -1,0 +1,102 @@
+diff --git a/src/HijelHID_BLEKeyboard.cpp b/src/HijelHID_BLEKeyboard.cpp
+index 1e23377..b4418f5 100644
+--- a/src/HijelHID_BLEKeyboard.cpp
++++ b/src/HijelHID_BLEKeyboard.cpp
+@@ -423,7 +423,7 @@ void HijelHID_BLEKeyboard::begin() {
+             _logN("Using random static BLE address.");
+         }
+         // Re-apply TX power — not persisted across end()/begin() cycles.
+-        setTxPower(_txPowerLevel);
++        _applyTxPower();  // DOTAKEYPAD P5 (FR-05)
+         NimBLEDevice::startAdvertising();
+         _state = _BLEState::Running;
+         _logNf("Advertising as \"%s\". Tap delay: %dms, key gap: %dms.",
+@@ -456,7 +456,7 @@ void HijelHID_BLEKeyboard::begin() {
+     }
+ 
+     // Apply TX power — must be set after init().
+-    setTxPower(_txPowerLevel);
++    _applyTxPower();  // DOTAKEYPAD P5 (FR-05)
+ 
+     // Configure security
+     if (_secMode == BLEKeyboardSecurity::Passkey) {
+@@ -540,10 +540,12 @@ void HijelHID_BLEKeyboard::begin() {
+     ble_svc_gap_device_appearance_set(_appearance);
+     pAdv->addServiceUUID(_pHID->getHidService()->getUUID());
+     pAdv->addServiceUUID(_pHID->getBatteryService()->getUUID());
+-    pAdv->setPreferredParams(0x10, 0x20);  // 20ms min, 40ms max (Android 11 compatible)
++    // DOTAKEYPAD P5 (FR-09, NFR-12): preferred interval = the link policy; advertising
++    // interval from setAdvertisingInterval().
++    pAdv->setPreferredParams(_policyItvl, _policyItvl);
+     pAdv->enableScanResponse(true);
+-    pAdv->setMinInterval(0x20);
+-    pAdv->setMaxInterval(0x40);
++    pAdv->setMinInterval(_advMinUnits);
++    pAdv->setMaxInterval(_advMaxUnits);
+ 
+     // Include device name in scan response so it appears correctly in
+     // Bluetooth settings on all hosts (particularly Android).
+@@ -830,14 +832,30 @@ void HijelHID_BLEKeyboard::setTxPower(uint8_t level) {
+ 
+     esp_power_level_t pwrLevel = pwrMap[level - 1];
+     _txPowerLevel = level;  // always save — begin() re-applies after init if not yet running
++    _txPower = pwrLevel;    // DOTAKEYPAD P5 (FR-05)
+     if (NimBLEDevice::isInitialized()) {
+-        NimBLEDevice::setPower(pwrLevel);
++        // DOTAKEYPAD P5 (FR-05): upstream passed the enum to setPower(), which takes dBm, so
++        // level 8 (ESP_PWR_LVL_P9 = 7) became 7 dBm, rounded to +6 dBm.
++        _applyTxPower();
+         _logNf("TX power set to level %d (%d dBm).", level, ((int)pwrLevel * 3) - 12);
+     } else {
+         _logNf("TX power level %d stored — will be applied in begin().", level);
+     }
+ }
+ 
++// DOTAKEYPAD P5 (FR-05, NFR-12)
++void HijelHID_BLEKeyboard::setTxPowerLevel(esp_power_level_t level) {
++    _txPower = level;
++    if (NimBLEDevice::isInitialized()) _applyTxPower();
++}
++
++// DOTAKEYPAD P5 (FR-05): ADV, SCAN and DEFAULT; DEFAULT covers every connection handle.
++void HijelHID_BLEKeyboard::_applyTxPower() {
++    NimBLEDevice::setPowerLevel(_txPower, ESP_BLE_PWR_TYPE_ADV);
++    NimBLEDevice::setPowerLevel(_txPower, ESP_BLE_PWR_TYPE_SCAN);
++    NimBLEDevice::setPowerLevel(_txPower, ESP_BLE_PWR_TYPE_DEFAULT);
++}
++
+ // ─── Connection Interval ──────────────────────────────────────────────────
+ 
+ void HijelHID_BLEKeyboard::setConnIntervalMs(uint16_t ms) {
+diff --git a/src/HijelHID_BLEKeyboard.h b/src/HijelHID_BLEKeyboard.h
+index a85534a..94598b6 100644
+--- a/src/HijelHID_BLEKeyboard.h
++++ b/src/HijelHID_BLEKeyboard.h
+@@ -477,6 +477,16 @@ public:
+      */
+     void setTxPower(uint8_t level);
+ 
++    // DOTAKEYPAD P5 (FR-05, NFR-12): TX power as an ESP32 power level, applied to ADV, SCAN
++    // and DEFAULT (DEFAULT covers every connection). Before or after begin().
++    void setTxPowerLevel(esp_power_level_t level);
++
++    // DOTAKEYPAD P5 (NFR-12): advertising interval in 0.625 ms units. Call before begin().
++    void setAdvertisingInterval(uint16_t minUnits, uint16_t maxUnits) {
++        _advMinUnits = minUnits;
++        _advMaxUnits = maxUnits;
++    }
++
+     /**
+      * Set the BLE connection interval in milliseconds. Call before `begin()`.
+      * Default: 7.5 ms. Valid range 7.5–1000 ms; values are rounded to the
+@@ -826,6 +836,10 @@ private:
+                                         // if no report has been sent for HID_WINDOWS_PRIME_MS,
+                                         // a zero-report is sent first to absorb the dropped
+                                         // packet from the Windows resume handshake.
++    esp_power_level_t _txPower = ESP_PWR_LVL_P9;  // DOTAKEYPAD P5: what is applied (FR-05)
++    uint16_t _advMinUnits = 0x20;                 // DOTAKEYPAD P5: upstream defaults until
++    uint16_t _advMaxUnits = 0x40;                 // setAdvertisingInterval() (NFR-12)
++    void     _applyTxPower();                     // DOTAKEYPAD P5 (FR-05)
+     uint8_t  _txPowerLevel;        // current TX power level (1–8). Stored so begin() can
+                                    // re-apply it on every end()/begin() restart cycle.
+     uint32_t _afterWakeTimeoutMs;  // total time budget for afterWake() across all wait steps
