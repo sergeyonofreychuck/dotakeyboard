@@ -15,8 +15,8 @@ TX power and log level. Other files use these names, never literals.
 | `PIN_LED_BOARD` | 2 | GPIO | §2.3, FR-43 |
 | `DEBOUNCE_MS` | 25 | ms | FR-51 |
 | `TAP_HOLD_MS` | 40 | ms | FR-31 |
-| `DOUBLE_GAP_MIN_MS` | 200 | ms | FR-32 |
-| `DOUBLE_GAP_MAX_MS` | 400 | ms | FR-32 |
+| `DOUBLE_GAP_MIN_MS` | 100 | ms | FR-32, D17 |
+| `DOUBLE_GAP_MAX_MS` | 250 | ms | FR-32, D17 |
 | `PAIRING_RESET_HOLD_MS` | 3000 | ms | FR-08 |
 | `STATUS_FAST_HALF_MS` | 125 | ms | FR-43 (4 Hz) |
 | `STATUS_SLOW_HALF_MS` | 500 | ms | FR-43 (1 Hz) |

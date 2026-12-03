@@ -15,7 +15,7 @@
 | Table row | time (ms, 1 decimal), key, `down`/`up`, hold duration (for `up` rows: time since the matching `down`), interval since the previous `down` of the same key (for `down` rows) |
 | Autorepeat | `event.repeat === true` rows are marked `repeat`, styled differently, and excluded from all statistics and from "previous down" |
 | Statistics | per key, over same-key down→down intervals < 1000 ms: count, min, max, mean, standard deviation (population), each to 0.1 ms |
-| Pass hints | per key: count of intervals outside [185, 415] ms shown in red; hold durations outside 40 ± 15 ms counted |
+| Pass hints | per key: count of intervals outside [85, 265] ms (NFR-02, D17) shown in red; hold durations outside 40 ± 15 ms counted |
 | Clear | button resets the table and statistics |
 | Focus | page shows a hint when it does not have keyboard focus |
 

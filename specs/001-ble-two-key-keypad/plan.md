@@ -3,13 +3,14 @@
 **Branch**: `new_power` (spec dir `001-ble-two-key-keypad`) | **Date**: 2026-12-02 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `specs/001-ble-two-key-keypad/spec.md`, product source
-`requirements.md` v1.4, constitution v1.0.0.
+`requirements.md` v1.4, constitution v1.0.0. Amended 2026-12-04 to `requirements.md` v1.6
+(D17: double-tap gap 100–250 ms), constitution v1.0.1.
 
 ## Summary
 
 Firmware for an ESP32 (ESP-WROOM-32) two-key BLE HID keyboard. The keys type `1` and `2`.
 Each key has a switchable double-tap mode: one press sends two taps with a uniformly random
-200–400 ms key-down-to-key-down gap. There are mode LEDs and a Bluetooth status LED, and the
+100–250 ms key-down-to-key-down gap (D17). There are mode LEDs and a Bluetooth status LED, and the
 device is USB-powered with every power-saving feature off.
 
 Technical approach:
@@ -60,7 +61,7 @@ tests AT-01–AT-21 on Windows 11 and Linux with `tools/keytest.html` and the se
 **Project Type**: Embedded firmware (PlatformIO project) plus one static HTML test tool.
 
 **Performance Goals**: debounced edge → HID report handed to the stack ≤ 5 ms (NFR-01); tap
-hold and gap ±5 ms on the device, gap within [185, 415] ms on the host (NFR-02); input
+hold and gap ±5 ms on the device, gap within [85, 265] ms on the host (NFR-02); input
 sampling every 1 ms (NFR-03, ≤ 2 ms required); LED reaction ≤ 50 ms (mode) and ≤ 100 ms
 (status).
 

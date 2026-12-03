@@ -10,6 +10,9 @@
 keypad: keys `1` and `2`, per-key double-tap mode with a random 200–400 ms gap, mode LEDs,
 Bluetooth status LED, USB-powered with all power saving off)."
 
+**Amended**: 2026-12-04 to `requirements.md` v1.6 (D17: double-tap gap narrowed to
+100–250 ms; host window [85, 265] ms).
+
 > **Traceability note.** Requirement IDs below (`FR-*`, `NFR-*`, `AT-*`, `D*`) are the IDs of
 > `requirements.md` and MUST be kept unchanged in the plan, the tasks and code comments
 > (Constitution, Principle I). `requirements.md` stays the authoritative source; this spec
@@ -56,7 +59,7 @@ OFF (AT-01, AT-02, AT-04, AT-05, AT-14).
 ### User Story 2 - Double-tap mode with human-like timing (Priority: P1)
 
 For each button, the user can flip its toggle switch ON. While it is ON, one press of that
-button sends two taps of its key, with a random gap of 200–400 ms between them, so the result
+button sends two taps of its key, with a random gap of 100–250 ms between them, so the result
 looks like a person double-tapping. A LED next to each switch shows whether that button is
 in double-tap mode. Holding the button longer, or releasing it early, changes nothing: one
 press always gives exactly two taps.
@@ -71,7 +74,7 @@ timing tool (AT-06 to AT-12).
 
 1. **Given** switch 1 ON, **When** the user presses button 1 fifty times at least 1 s apart,
    **Then** exactly 100 `1` appear; every tap-to-tap interval measured on the host is in
-   [185, 415] ms; the minimum is under 250 ms, the maximum over 350 ms and the standard
+   [85, 265] ms; the minimum is under 140 ms, the maximum over 210 ms and the standard
    deviation over 30 ms; each tap is held 40 ± 15 ms (AT-06).
 2. **Given** switch 1 ON, **When** the user holds button 1 for 3 s, **Then** exactly `11`
    appears, with no autorepeat (AT-07).
@@ -113,7 +116,7 @@ Linux (AT-03, AT-13, AT-15, AT-17, AT-18, AT-21).
    and typing works normally (AT-13).
 3. **Given** switch 1 ON, **When** the keypad is left idle for 30 s and then button 1 is
    pressed once, repeated 10 times, **Then** each press gives exactly `11`, each interval is
-   in [185, 415] ms, and the diagnostic log shows the link did not slow down during the idle
+   in [85, 265] ms, and the diagnostic log shows the link did not slow down during the idle
    period (AT-15).
 4. **Given** the keypad 5 m from the host with one interior wall between them, **When** the
    user makes 100 presses in double-tap mode, **Then** exactly 200 characters appear and there
@@ -260,7 +263,7 @@ AT-19, AT-21), but it does not change what the end user experiences.
   waiting for release.
 - **FR-31**: Each tap MUST be key down, held 40 ms, then key up (build-time setting).
 - **FR-32**: The time from key-down of tap 1 to key-down of tap 2 MUST be a uniformly
-  distributed random whole number of milliseconds in [200, 400] inclusive, newly drawn from
+  distributed random whole number of milliseconds in [100, 250] inclusive (D17), newly drawn from
   a hardware random source for every double tap. Both limits are build-time settings.
 - **FR-33**: Holding or releasing the button MUST NOT affect a running double tap; one press
   gives exactly two taps, with no repeat.
@@ -316,7 +319,7 @@ AT-19, AT-21), but it does not change what the end user experiences.
   depends on the Bluetooth connection interval.
 - **NFR-02 Timing accuracy**: On the keypad (log timestamps), tap hold and tap-to-tap
   interval MUST be within ±5 ms of target. On the host (timing page), double-tap
-  intervals SHOULD be in [185, 415] ms; occasional host-side outliers do not fail this
+  intervals SHOULD be in [85, 265] ms; occasional host-side outliers do not fail this
   requirement, because the purpose is a varying, not a constant, delay (requirements D15).
 - **NFR-03 Non-blocking**: Key handling MUST never wait or stall; inputs MUST be sampled at
   least every 2 ms.
@@ -348,7 +351,7 @@ AT-19, AT-21), but it does not change what the end user experiences.
   double-tap, from its switch), and its state (idle, held in single mode, double tap running,
   waiting for release after boot or after a double tap).
 - **Double-tap sequence**: two taps of one key with a fixed hold (40 ms) and a random gap
-  (200–400 ms, key-down to key-down), drawn fresh for each press; can be cancelled only by a
+  (100–250 ms, key-down to key-down), drawn fresh for each press; can be cancelled only by a
   link loss.
 - **Mode switch / mode LED**: one pair per button; the LED reflects the confirmed switch
   position.
@@ -369,7 +372,7 @@ AT-19, AT-21), but it does not change what the end user experiences.
 - **SC-002**: In single mode, 100% of presses produce exactly one character: 20/20 per key
   in AT-04 and 100/100 quick taps in AT-14.
 - **SC-003**: In double-tap mode, 50 presses produce exactly 100 characters; 100% of measured
-  intervals fall in [185, 415] ms, with min < 250 ms, max > 350 ms and standard deviation
+  intervals fall in [85, 265] ms, with min < 140 ms, max > 210 ms and standard deviation
   > 30 ms, so the gaps visibly vary like a human's (AT-06).
 - **SC-004**: After 30 s of idle, 10 out of 10 first presses produce a correctly timed double
   tap (AT-15).
