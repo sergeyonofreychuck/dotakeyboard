@@ -21,7 +21,7 @@
 
 | Event | Example | Level |
 |---|---|---|
-| Boot banner | `[        3] I BOOT fw=0.1.0 chip=ESP32-D0WD-V3 rev=3 cpu=240MHz mac=24:6f:28:aa:bb:cc` | I |
+| Boot banner | `[        3] I BOOT fw=0.1.0 chip=ESP32-D0WD-V3 rev=3.1 cpu=240MHz mac=24:6f:28:aa:bb:cc` | I |
 | TX power readback | `[       41] I BOOT tx adv=P9 scan=P9 default=P9` | I (E if any ≠ P9) |
 | Modem sleep | `[       41] I BOOT modem_sleep=off (esp_bt_sleep_disable=ESP_ERR_NOT_SUPPORTED)` | I |
 | CPU mismatch | `[        3] E BOOT cpu=160MHz expected=240MHz` | E |
@@ -33,7 +33,8 @@
 | Conn re-request | `[     2600] W CONN slower link, re-request 1/3` | W |
 | TX on connection | `[     2392] I CONN tx=P9` | I (E if ≠ P9) |
 | Key event | `[    12345] I KEY 1 down mode=double tap=1 t0=12345` | I |
-| Key event | `[    12385] I KEY 1 up mode=double tap=1` | I |
+| Key event | `[    12385] I KEY 1 up mode=double tap=1 t0=12385` | I |
+| Key late (NFR-01) | `[    12353] W KEY 1 down late 8ms (library call 7900us)` | W |
 | Key dropped | `[     1000] I KEY 1 down dropped (not ready)` | I |
 | Release all | `[    90211] I KEY release_all reason=link_lost` | I |
 | Switch | `[     5000] I SW 1 on` | I |

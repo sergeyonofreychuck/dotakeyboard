@@ -361,7 +361,7 @@ power-up clears the bonds.
 
 **Independent Test**: AT-19, plus the keytest browser matrix.
 
-- [ ] T050 [US5] Audit `src/log.cpp`, `src/main.cpp`, `src/radio.cpp`, `src/ble_hid_sink.cpp` and `src/input_task.cpp` against every row of the "Required lines" table in `specs/001-ble-two-key-keypad/contracts/serial-log.md`, and add any missing line. In particular:
+- [X] T050 [US5] Audit `src/log.cpp`, `src/main.cpp`, `src/radio.cpp`, `src/ble_hid_sink.cpp` and `src/input_task.cpp` against every row of the "Required lines" table in `specs/001-ble-two-key-keypad/contracts/serial-log.md`, and add any missing line. In particular:
   - the boot banner includes `fw`, `chip`, `rev`, `cpu` and `mac`;
   - the `[<ms>]` timestamp is the event time passed by the producer, not the print time, zero-padded to 9;
   - `SYS dropped=<n>` appears after an overflow;
@@ -377,7 +377,7 @@ power-up clears the bonds.
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T053 [P] Create `tools/check.sh` (zsh/sh, executable) running the static compliance checks from quickstart.md §5. It exits non-zero on the first failure:
+- [X] T053 [P] Create `tools/check.sh` (zsh/sh, executable) running the static compliance checks from quickstart.md §5. It exits non-zero on the first failure:
   - no power-saving APIs in `src`, `lib/keypad_core` or `include`;
   - no `delay(`, `.tap(` or `.print(` in `lib/keypad_core` or `src/input_task.cpp`;
   - no `#include` of Arduino, FreeRTOS, `esp_` or NimBLE headers in `lib/keypad_core`;
@@ -385,9 +385,9 @@ power-up clears the bonds.
   - no numeric literal GPIO numbers in `src/` (`grep -nE 'pinMode\( *[0-9]|digital(Read|Write)\( *[0-9]'`);
   - the generated sdkconfig (path recorded in T007) contains `# CONFIG_BTDM_CTRL_MODEM_SLEEP is not set` (NFR-12, Constitution IV);
   - every `FR-`/`NFR-` ID in `specs/001-ble-two-key-keypad/spec.md` appears at least once in `src/`, `lib/keypad_core/`, `lib/HijelHID_BLEKeyboard/src/`, `include/`, `tools/`, `test/` or `platformio.ini` (Constitution Principle I). `library.json` cannot hold comments, so NFR-09 is carried by the comment in `platformio.ini` (T001).
-- [ ] T054 Verify the vendored library patches reproduce. In a scratch clone of upstream `920dab5`, `git apply` P1, P4, P2, P3 and P5 (in the order they were made) from `lib/HijelHID_BLEKeyboard/patches/` in order, and `diff -r` the result against `lib/HijelHID_BLEKeyboard/src/`. They must be identical. Fix the patch files if not (NFR-10, research R1).
-- [ ] T055 Remove the spike: delete `src/spike/` and `[env:spike]` from `platformio.ini`, and remove `-<spike/>` from `[env:esp32dev]` `build_src_filter`. Confirm that `pio run -e esp32dev` still builds with zero warnings and `pio test -e native` passes.
-- [ ] T056 Update `specs/001-ble-two-key-keypad/plan.md`: re-check the Constitution Check table against the implemented code and the spike results (R4 and R9 branches taken, P4 `wakeLink` used or not). Update Complexity Tracking if any patch changed scope.
+- [X] T054 Verify the vendored library patches reproduce. In a scratch clone of upstream `920dab5`, `git apply` P1, P4, P2, P3 and P5 (in the order they were made) from `lib/HijelHID_BLEKeyboard/patches/` in order, and `diff -r` the result against `lib/HijelHID_BLEKeyboard/src/`. They must be identical. Fix the patch files if not (NFR-10, research R1).
+- [X] T055 Remove the spike: delete `src/spike/` and `[env:spike]` from `platformio.ini`, and remove `-<spike/>` from `[env:esp32dev]` `build_src_filter`. Confirm that `pio run -e esp32dev` still builds with zero warnings and `pio test -e native` passes.
+- [X] T056 Update `specs/001-ble-two-key-keypad/plan.md`: re-check the Constitution Check table against the implemented code and the spike results (R4 and R9 branches taken, P4 `wakeLink` used or not). Update Complexity Tracking if any patch changed scope.
 - [ ] T057 MANUAL: final regression. Run the full AT-01–AT-21 matrix on Windows 11 and Linux with the final build (AT-18 may reuse T042's soak if the firmware is unchanged since then). Finish `specs/001-ble-two-key-keypad/acceptance-results.md` with the firmware version and commit hash. Run `tools/check.sh`, `pio test -e native` and `pio run -e esp32dev` as the final merge gates (Constitution workflow gate 4).
 
 ---

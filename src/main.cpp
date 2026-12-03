@@ -2,7 +2,7 @@
 // setup() brings up outputs, inputs, the log, the input task, then BLE and the hid task.
 // loop() is unused (research R7). No Wi-Fi (NFR-11).
 #include <Arduino.h>
-#include <NimBLEDevice.h>
+#include <esp_mac.h>
 
 #include "HijelHID_BLEKeyboard.h"
 #include "ble_hid_sink.h"
@@ -32,11 +32,17 @@ void setup() {
     // 4. FR-60: non-blocking log.
     dk::logBegin();
 
-    // 5. FR-60 boot banner; research R5 CPU readback.
+    // 5. FR-60 boot banner; research R5 CPU readback. The BLE address is the factory
+    // Bluetooth MAC from eFuse, readable before the stack starts. The chip revision is
+    // reported by the framework as major * 100 + minor (301 = v3.1).
     const uint32_t cpu = getCpuFrequencyMhz();
-    dk::logf(dk::Lvl::I, "BOOT", millis(), "fw=%s chip=%s rev=%u cpu=%luMHz", cfg::FW_VERSION,
-             ESP.getChipModel(), static_cast<unsigned>(ESP.getChipRevision()),
-             static_cast<unsigned long>(cpu));
+    const unsigned rev = ESP.getChipRevision();
+    uint8_t mac[6] = {};
+    esp_read_mac(mac, ESP_MAC_BT);
+    dk::logf(dk::Lvl::I, "BOOT", millis(),
+             "fw=%s chip=%s rev=%u.%u cpu=%luMHz mac=%02x:%02x:%02x:%02x:%02x:%02x",
+             cfg::FW_VERSION, ESP.getChipModel(), rev / 100, rev % 100,
+             static_cast<unsigned long>(cpu), mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
     if (cpu != cfg::CPU_FREQ_MHZ) {
         dk::logf(dk::Lvl::E, "BOOT", millis(), "cpu=%luMHz expected=%luMHz",
                  static_cast<unsigned long>(cpu), static_cast<unsigned long>(cfg::CPU_FREQ_MHZ));
@@ -66,6 +72,8 @@ void setup() {
     dk::inputTaskStart(keypad);
 
     // 7. FR-01, FR-02: BLE HID keyboard "DotaKeypad" by "DIY", battery 100 %.
+    // NFR-06: bonds live in NVS and begin() advertises with no timeout, so a paired host
+    // reconnects after a power cycle with no user action.
     static HijelHID_BLEKeyboard kb(cfg::DEVICE_NAME, cfg::MANUFACTURER, 100);
     kb.setLogLevel(HIDLogLevel::Off);             // research R12: the library prints synchronously
     kb.setSecurityMode(HIDSecurity::JustWorks);  // FR-03
@@ -73,10 +81,7 @@ void setup() {
     kb.begin();
     dk::radioPostBegin();   // FR-05 TX readback, NFR-12 modem sleep (T039)
 
-    // 8. FR-60: our BLE address, for pairing from Linux.
-    dk::logf(dk::Lvl::I, "BOOT", millis(), "mac=%s",
-             NimBLEDevice::getAddress().toString().c_str());
-
+    // 8. (The BLE address is in the boot banner, step 5.)
     // 9. Research R7: the hid task is the only caller of the library from here on.
     dk::hidTaskStart(kb);
 }
