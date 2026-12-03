@@ -115,9 +115,9 @@ T053–T055, and against the spike results in research.md.
 - T048: `I GEST bonds_cleared` is logged once, by the `hid` task after `kb.clearBonds()` has run.
   `LogEventLog::gesture()` logs only `aborted`, so the line is not printed twice.
 - T019 step 8: the separate `I BOOT mac=` line is folded into the boot banner (T050).
-- One garbled serial line (characters missing mid-line) was seen right after the USB port
-  re-enumerated. The logger writes whole lines or none, so this is the USB-UART link;
-  watch for it in the AT-19 logs.
+- Garbled serial lines (characters missing mid-line) were caused by UltiMaker Cura on the
+  development Mac opening the same serial port to probe for 3D printers (`lsof`). Not a
+  firmware issue; close Cura while capturing logs.
 
 ## Project Structure
 
