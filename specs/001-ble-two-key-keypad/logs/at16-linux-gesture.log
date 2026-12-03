@@ -1,0 +1,107 @@
+=== capture start 2026-12-03T22:39:37.060429 (no reset) ===
+22:39:38.241 [     3099] I GEST bonds_cleared
+22:39:38.244 [     3099] I BLE disconnected
+22:39:38.247 [     3099] I BLE advertising bonds=0
+22:39:38.251 [     3100] I KEY release_all reason=link_lost
+22:39:38.263 [     3116] I CONN interval=7.50ms latency=0 timeout=3000ms
+22:39:38.267 [     3120] I BLE connected
+22:39:38.330 [     3190] I BLE disconnected
+22:39:38.335 [     3190] I BLE advertising bonds=0
+22:39:40.093 [     4947] W CONN interval=48.75ms latency=0 timeout=420ms
+22:39:40.097 [     4950] I BLE connected
+22:39:40.580    5440 I BL discnnectd
+22:39:40.585     44] IBL avetisngbonds=0
+22:39:41.993 [     6848] W CONN interval=48.75ms latency=0 timeout=420ms
+22:39:41.997 [     6850] I BLE connected
+22:39:42.580 [     7440] I BLE disconnected
+22:39:42.586 [     7440] I BLE advertising bonds=0
+22:39:44.088 [     8944] W CONN interval=48.75ms latency=0 timeout=420ms
+22:39:44.092 [     8950] I BLE connected
+22:39:44.630 [     9490] I BLE disconnected
+22:39:44.635 [     9490] I BLE advertising bonds=0
+22:39:45.988 [    10845] W CONN interval=48.75ms latency=0 timeout=420ms
+22:39:45.992 [    10850] I BLE connected
+22:39:46.480 [    11340] I BLE disconnected
+22:39:46.485 [    11340] I BLE advertising bonds=0
+22:39:47.938 [    12795] W CONN interval=48.75ms latency=0 timeout=420ms
+22:39:47.942 [    12800] I BLE connected
+22:39:48.380 [    13240] I BLE disconnected
+22:39:48.385 [    13240] I BLE advertising bonds=0
+22:39:50.183 [    15038] W CONN interval=48.75ms latency=0 timeout=420ms
+22:39:50.187 [    15040] I BLE connected
+22:39:50.620 [    15480] I BLE disconnected
+22:39:50.625 [    15480] I BLE advertising bonds=0
+22:39:51.988 [    16842] W CONN interval=48.75ms latency=0 timeout=420ms
+22:39:51.992 [    16850] I BLE connected
+22:39:52.521 [    17380] I BLE disconnected
+22:39:52.526 [    17380] I BLE advertising bonds=0
+22:39:53.938 [    18792] W CONN interval=48.75ms latency=0 timeout=420ms
+22:39:53.942 [    18800] I BLE connected
+22:39:54.420 [    19280] I BLE disconnected
+22:39:54.426 [    19280] I BLE advertising bonds=0
+22:39:55.935 [    20790] W CONN interval=48.75ms latency=0 timeout=420ms
+22:39:55.942 [    20800] I BLE connected
+22:39:56.370 [    21230] I BLE disconnected
+22:39:56.375 [    21230] I BLE advertising bonds=0
+22:39:57.933 [    22789] W CONN interval=48.75ms latency=0 timeout=420ms
+22:39:57.937 [    22790] I BLE connected
+22:39:58.420 [    23280] I BLE disconnected
+22:39:58.426 [    23280] I BLE advertising bonds=0
+22:39:59.933 [    24788] W CONN interval=48.75ms latency=0 timeout=420ms
+22:39:59.937 [    24790] I BLE connected
+22:40:00.371 [    25230] I BLE disconnected
+22:40:00.376 [    25230] I BLE advertising bonds=0
+22:40:01.933 [    26786] W CONN interval=48.75ms latency=0 timeout=420ms
+22:40:01.937 [    26790] I BLE connected
+22:40:02.371 [    27230] I BLE disconnected
+22:40:02.376 [    27230] I BLE advertising bonds=0
+22:40:03.928 [    28785] W CONN interval=48.75ms latency=0 timeout=420ms
+22:40:03.932 [    28790] I BLE connected
+22:40:04.371 [    29230] I BLE disconnected
+22:40:04.376 [    29230] I BLE advertising bonds=0
+22:40:05.928 [    30784] W CONN interval=48.75ms latency=0 timeout=420ms
+22:40:05.932 [    30790] I BLE connected
+22:40:06.371 [    31230] I BLE disconnected
+22:40:06.376 [    31230] I BLE advertising bonds=0
+22:40:07.978 [    32831] W CONN interval=48.75ms latency=0 timeout=420ms
+22:40:07.982 [    32840] I BLE connected
+22:40:08.411 [    33270] I BLE disconnected
+22:40:08.416 [    33270] I BLE advertising bonds=0
+22:40:10.123 [    34976] W CONN interval=48.75ms latency=0 timeout=420ms
+22:40:10.127 [    34981] I BLE connected
+22:40:10.561 [    35421] I BLE disconnected
+22:40:10.566 [    35421] I BLE advertising bonds=0
+22:40:11.533 [    36390] W CONN interval=48.75ms latency=0 timeout=420ms
+22:40:11.538 [    36391] I BLE connected
+22:40:12.021 [    36881] I BLE disconnected
+22:40:12.028 [    36881] I BLE advertising bonds=0
+22:40:15.728 [    40583] W CONN interval=48.75ms latency=0 timeout=420ms
+22:40:15.732 [    40591] I BLE connected
+22:40:16.211 [    41071] I BLE disconnected
+22:40:16.216 [    41071] I BLE advertising bonds=0
+22:40:20.993 [    45847] W CONN interval=48.75ms latency=0 timeout=420ms
+22:40:20.997 [    45851] I BLE connected
+22:40:21.481 [    46341] I BLE disconnected
+22:40:21.486 [    46341] I BLE advertising bonds=0
+22:40:23.283 [    48139] W CONN interval=48.75ms latency=0 timeout=420ms
+22:40:23.288 [    48141] I BLE connected
+22:40:23.721 [    48581] I BLE disconnected
+22:40:23.726 [    48581] I BLE advertising bonds=0
+22:40:38.299 [    63153] W CONN interval=48.75ms latency=0 timeout=420ms
+22:40:38.303 [    63161] I BLE connected
+22:40:39.284 [    64137] W CONN interval=48.75ms latency=0 timeout=420ms
+22:40:39.286 [    64141] I BLE authenticated
+22:40:39.290 [    64141] I CONN tx=P9
+22:40:40.301 [    65152] I CONN interval=7.50ms latency=0 timeout=3000ms
+22:40:57.247 [    82104] I KEY 2 down mode=single t0=82101
+22:40:57.438 [    82295] I KEY 2 up mode=single t0=82295
+22:40:57.789 [    82642] I KEY 2 down mode=single t0=82642
+22:40:57.958 [    82815] I KEY 2 up mode=single t0=82815
+22:40:58.224 [    83081] I KEY 2 down mode=single t0=83081
+22:40:58.354 [    83210] I KEY 2 up mode=single t0=83210
+22:40:59.780 [    84633] I KEY 1 down mode=single t0=84633
+22:40:59.910 [    84766] I KEY 1 up mode=single t0=84766
+22:41:00.135 [    84988] I KEY 1 down mode=single t0=84988
+22:41:00.270 [    85124] I KEY 1 up mode=single t0=85124
+22:41:00.445 [    85302] I KEY 1 down mode=single t0=85302
+22:41:00.551 [    85404] I KEY 1 up mode=single t0=85404

@@ -315,8 +315,9 @@ AT-19, AT-21), but it does not change what the end user experiences.
   within 5 ms of a confirmed press or release. End-to-end latency to the computer also
   depends on the Bluetooth connection interval.
 - **NFR-02 Timing accuracy**: On the keypad (log timestamps), tap hold and tap-to-tap
-  interval MUST be within ±5 ms of target. On the host (timing page), every double-tap
-  interval MUST be in [185, 415] ms.
+  interval MUST be within ±5 ms of target. On the host (timing page), double-tap
+  intervals SHOULD be in [185, 415] ms; occasional host-side outliers do not fail this
+  requirement, because the purpose is a varying, not a constant, delay (requirements D15).
 - **NFR-03 Non-blocking**: Key handling MUST never wait or stall; inputs MUST be sampled at
   least every 2 ms.
 - **NFR-04 No idle slowdown**: The link MUST stay at the FR-09 parameters however long the

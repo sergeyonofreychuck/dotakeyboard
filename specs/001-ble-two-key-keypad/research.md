@@ -22,6 +22,7 @@ Each one exists because the unmodified library breaks a MUST.
 | **P2 Event-driven fast-link policy** | `_checkActiveApplied()` (`.cpp:934`) runs on key events, falls back to **15 ms** and then to the "last good" interval if the host refuses 7.5 ms; `_firstKeyLinkCheck` blocks 100 ms (`.cpp:949`). | FR-09 ("MUST NOT request a longer interval"), NFR-03 | Remove the key-event check, both fallbacks and the blocking wake. Add `onConnParamsUpdate` to the library's server callbacks: if the link is slower than 7.5 ms / latency 0, re-request the policy values, at most `CONN_MAX_REREQUESTS` (3) times per connection. Request once after authentication, as upstream does. The values come from `include/config.h` through a new `setLinkPolicy()` API (6/0/300/3); the library's own constants are no longer used for requests. A different supervision timeout alone is logged, not re-requested. |
 | **P3 Link-parameter observer** | No way for the sketch to see granted parameters; the library owns `NimBLEServerCallbacks`. | FR-60, FR-09 ("the firmware logs them") | Public `setConnParamsCallback(fn(interval, latency, timeout, retry))`, called from the NimBLE host task at connect, after authentication and on every update. |
 | **P4 Non-blocking Windows priming** | `_sendKeyReport()` (`.cpp:1594–1615`): if no report for `HID_WINDOWS_PRIME_MS` = 800 ms, it sends an **all-zero** report, then `delay(50)`, then the real report. | NFR-01 (5 ms), NFR-02 (tap 1 is 50 ms late, so the host interval shrinks to 150–350 ms and AT-06 fails), FR-11 (the zero report briefly releases a key that is held) | Remove the blocking prime. Add a public `wakeLink()` that re-sends the **current, unchanged** report if no report went out for 800 ms (non-destructive, non-blocking). Whether the firmware calls it depends on spike step S5 (see R9). |
+| **P6 Notify the connected host only** *(added in implementation, 2026-12-03)* | `_sendKeyReport()` calls `notify()` with no handle, so NimBLE runs `ble_gatts_chr_updated()`. Besides notifying, it writes `value_changed = 1` to the NVS CCCD record of every bonded host that is **not** connected, the first time after that host's last connection. | NFR-01: with two bonds, the first key-down after each connection took 4–9 ms inside the library call (Linux 3 of 94; Windows `W KEY 1 down late 9ms (library call 9110us)` on the first press after a reboot). | `notify(_connHandle)`: `ble_gattc_notify_custom()` to the authenticated host only; no store access. It also stops NimBLE from replaying a stale report to the other host when it reconnects. |
 | **P5 Radio at maximum** | `setTxPower(8)` calls `NimBLEDevice::setPower(ESP_PWR_LVL_P9)` (`.cpp:819`). `setPower` takes **dBm**: the enum value 7 is read as 7 dBm and rounded to `ESP_PWR_LVL_P6`, so TX is **+6 dBm** while the log says +9. Advertising interval is 20–40 ms (`setMaxInterval(0x40)`, `.cpp:531`). Advertised preferred connection interval is 20–40 ms (`setPreferredParams(0x10, 0x20)`, `.cpp:528`). | FR-05, NFR-12 | New `setTxPowerLevel(level)` calls `NimBLEDevice::setPowerLevel()` for `ADV`, `SCAN` and `DEFAULT` (the default covers every connection handle that is not set on its own); upstream `setTxPower()` is fixed the same way. New `setAdvertisingInterval(min, max)`; preferred connection parameters use the `setLinkPolicy()` interval. The firmware passes `ESP_PWR_LVL_P9`, 32/48 units (20–30 ms) and 6 units (7.5 ms) from `include/config.h`; the library hard-codes none of them (Constitution VI). |
 
 **Rationale**:
@@ -352,3 +353,42 @@ whole idle period. Gate passed: no R1 switch needed.
 **Note for P2**: a bonded Windows host resumes with the parameters of its previous connection
 (here the slow idle ones), so the request after authentication (kept by P2) is what restores
 full rate.
+
+#### S5: Windows 11 first report after idle, no priming (T030, 2026-12-03): **PASS, no loss**
+
+Build: full firmware with P1–P5, `cfg::WAKE_ON_RAW_PRESS = false` (no `wakeLink()` calls).
+Host: Windows 11, `tools/keytest.html` in the browser. Board log:
+[logs/t030-windows-s5.log](logs/t030-windows-s5.log). Idle times are read from the board's
+`KEY` timestamps, not timed by hand.
+
+| Run | Presses | Idle before each press | Lost on the host | Firmware latency |
+|---|---|---|---|---|
+| Free typing, single and double mode | 60 key-1 downs counted in the page window | 1 press after 160 s, 6 after 0.8–2.6 s, the rest < 0.8 s | **0**: page and board agree on 54 same-key intervals < 1 s (min 164.9 / 169 ms, max 915 / 913 ms, mean 453.2 / 456.8 ms) | 0 ms for all 260 key events |
+| Top-up, single mode | 10 (page table) of 20 logged (two rounds) | ~10 s each; round starts after 209 s and 28 s | **0**: 10 `down` rows in the page for the 10 presses of the second round | 0 ms |
+
+Deviation from the protocol: not 20 presses per 1 s / 5 s / 30 s bucket in both modes. Long
+idle is covered by 3 presses (28 s, 160 s, 209 s) and the 5–30 s range by 20 presses at
+~10 s, single mode; double mode after idle was not counted separately. With the link held at
+7.5 ms / latency 0 (P1, P2), the upstream "Windows drops the first report after 800 ms"
+behaviour did not appear.
+
+**R9 decision**: no loss, so the firmware never calls `wakeLink()`. `WAKE_ON_RAW_PRESS` stays
+`false`, and T032 is not needed. P4's `wakeLink()` stays in the library unused. AT-06 in T034
+re-checks double mode after idle.
+
+#### S6b and S4 "after": full firmware P1–P5, idle (T041, 2026-12-03)
+
+`CONN` lines come from the P3 callback. Format: interval / latency / supervision timeout.
+
+| Host | At connect | After authentication | Idle | `CONN` lines during idle | TX readback |
+|---|---|---|---|---|---|
+| Windows 11 (bonded reconnect after reset) | 7.5 ms / 0 / 3 s | 7.5 ms / 0 / 3 s | 72 s ([log](logs/t041-windows-s6b.log)); also ~20 min of use with idle stretches of 160–500 s before it ([log](logs/t030-windows-s5.log)) | **none** | ADV, SCAN, DEFAULT `P9`; connection `P9` |
+| Linux (bonded reconnect after flash; fresh pairing at 356 s) | 7.5 ms / 0 / 3 s (bonded); 48.75 ms / 0 / 420 ms (fresh pairing, host's choice) | 7.5 ms / 0 / 3 s; the fresh pairing reached it 0.6 s after authentication | 163 s after the first connect and 219 s after the fresh pairing ([log](logs/t041-linux-s6b.log)) | **none** | ADV, SCAN, DEFAULT `P9`; connection `P9` |
+
+**S4 "after"**: TX is `ESP_PWR_LVL_P9` (+9 dBm) on ADV, SCAN, DEFAULT and the connection
+(`I BOOT tx adv=P9 scan=P9 default=P9`, `I CONN tx=P9`), up from `P6` before P5 (T007). FR-05
+confirmed.
+
+Compared with T008 (unpatched: latency 4 / 6 s after 5 s idle) and T010 (P1 only: no change
+during idle), the full firmware keeps 7.5 ms / latency 0 from connect onward and requests
+nothing during idle (NFR-04).

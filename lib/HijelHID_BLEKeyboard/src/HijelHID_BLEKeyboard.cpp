@@ -1561,14 +1561,18 @@ void HijelHID_BLEKeyboard::_sendKeyReport() {
     // replacement is wakeLink(), which the firmware calls only if spike S5 finds loss (R9).
 
     _pKeyboardInput->setValue(_keyReport, HID_KEYBOARD_REPORT_SIZE);
+    // DOTAKEYPAD P6 (NFR-01): notify the authenticated host only. notify() with no handle goes
+    // through ble_gatts_chr_updated(), which also writes a "value changed" flag to NVS for
+    // every bonded host that is not connected: a flash write of several ms on the first
+    // report after each connection, inside the key path.
     // Same retry as before (up to 21 attempts, ~20ms), but a report that still
     // could not be sent is now logged instead of being dropped silently.
-    bool sent = _pKeyboardInput->notify();
+    bool sent = _pKeyboardInput->notify(_connHandle);
     int retries = 0;
     while (!sent && _connected && retries < 20) {
         vTaskDelay(1);
         retries++;
-        sent = _pKeyboardInput->notify();
+        sent = _pKeyboardInput->notify(_connHandle);
     }
     if (!sent && _connected) {
         _logNf("WARNING: key report dropped — notify() failed %d times (mod=0x%02X key=0x%02X).",
@@ -1584,7 +1588,7 @@ void HijelHID_BLEKeyboard::wakeLink() {
     if (_pKeyboardInput == nullptr || !_connected) return;
     if ((millis() - _lastReportMs) < HID_WINDOWS_PRIME_MS) return;
     _pKeyboardInput->setValue(_keyReport, HID_KEYBOARD_REPORT_SIZE);
-    _pKeyboardInput->notify();
+    _pKeyboardInput->notify(_connHandle);  // DOTAKEYPAD P6 (NFR-01)
     _lastReportMs = millis();
 }
 
@@ -1602,18 +1606,18 @@ void HijelHID_BLEKeyboard::_sendConsumerReport(uint16_t usageId) {
     if (needsPrime && usageId != 0x0000) {
         uint8_t empty[HID_CONSUMER_REPORT_SIZE] = {};
         _pConsumerInput->setValue(empty, HID_CONSUMER_REPORT_SIZE);
-        _pConsumerInput->notify();
+        _pConsumerInput->notify(_connHandle);  // DOTAKEYPAD P6 (NFR-01)
         delay(50);
         _reportPrimingNeeded = false;
     }
 
     _pConsumerInput->setValue(report, HID_CONSUMER_REPORT_SIZE);
-    bool sent = _pConsumerInput->notify();
+    bool sent = _pConsumerInput->notify(_connHandle);  // DOTAKEYPAD P6 (NFR-01)
     int retries = 0;
     while (!sent && _connected && retries < 20) {
         vTaskDelay(1);
         retries++;
-        sent = _pConsumerInput->notify();
+        sent = _pConsumerInput->notify(_connHandle);  // DOTAKEYPAD P6 (NFR-01)
     }
     if (!sent && _connected) {
         _logNf("WARNING: consumer report dropped — notify() failed %d times (usage=0x%04X).",
