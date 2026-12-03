@@ -1,32 +1,46 @@
-// Key channel state machine: FR-10, FR-11, FR-20, FR-08 (data-model.md §2).
-// One per button. Channels share nothing but the HidSink, so they are independent (FR-11).
+// Key channel state machine: FR-10, FR-11, FR-20, FR-21, FR-30..FR-36, FR-08
+// (data-model.md §2). One per button. Channels share nothing but the HidSink, so they are
+// independent (FR-11).
 #pragma once
 
 #include "debouncer.h"
+#include "gap_source.h"
 #include "interfaces.h"
 
 namespace kp {
 
 class KeyChannel {
 public:
-    enum class State : uint8_t { Idle, SingleHeld, WaitRelease };
-    // EXTENSION POINT (T031): double-tap states Tap1Down, Gap, Tap2Down.
+    enum class State : uint8_t { Idle, SingleHeld, Tap1Down, Gap, Tap2Down, WaitRelease };
 
-    KeyChannel(Key key, HidSink& sink) : key_(key), sink_(sink) {}
+    KeyChannel(Key key, HidSink& sink, GapSource& gap, Ms tapHold)
+        : key_(key), sink_(sink), gap_(gap), tapHold_(tapHold) {}
 
     // FR-08: a button pressed at the first sample starts in WaitRelease.
     void onBoot(bool pressed);
-    // Debounced button edge with the mode read from the switch at this edge.
+    // Time-driven deadlines of a double-tap sequence; call every tick (FR-31, FR-32).
+    void poll(Ms now);
+    // Debounced button edge, with the mode read from the debounced switch at this edge.
     void step(Edge e, Mode mode, Ms now);
+    // FR-21: this channel's switch has just turned ON (debounced).
+    void onSwitchOn();
     // EXTENSION POINT (T038): cancel() on link loss.
 
     State state() const { return state_; }
 
 private:
+    bool inSequence() const {
+        return state_ == State::Tap1Down || state_ == State::Gap || state_ == State::Tap2Down;
+    }
+
     Key key_;
     HidSink& sink_;
+    GapSource& gap_;
+    Ms tapHold_;
     State state_ = State::Idle;
     bool buttonDown_ = false;  // debounced button state, tracked in every state
+    Ms t0_ = 0;                // tick of tap 1 key-down
+    Ms gapMs_ = 0;             // drawn per sequence (FR-32)
 };
 
 }  // namespace kp

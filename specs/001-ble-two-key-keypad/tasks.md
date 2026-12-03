@@ -215,11 +215,11 @@ key-down to key-down). The mode LEDs follow the switches.
 
 ### Tests for User Story 2 (write first, must fail)
 
-- [ ] T025 [P] [US2] Write gap tests in `test/test_keypad_core/test_gap_source.cpp`, defining `run_gap_source_tests()`:
+- [X] T025 [P] [US2] Write gap tests in `test/test_keypad_core/test_gap_source.cpp`, defining `run_gap_source_tests()`:
   - with `ScriptedRandom`, values map into [200, 400] inclusive, and both 200 and 400 are reachable;
   - a value in the rejected tail (≥ `0xFFFFFFFF - (0xFFFFFFFF % 201)`, computed in `uint64_t`) is discarded and the next value is used;
   - with `SeededRandom` (fixed seed), 201 000 draws are all within [200, 400], and a χ² statistic over the 201 bins is below 268, the p = 0.001 critical value for 200 degrees of freedom (FR-32).
-- [ ] T026 [US2] Write double-tap tests in `test/test_keypad_core/test_double_tap.cpp`, defining `run_double_tap_tests()`. Use link `Ready`, switch 1 ON, and `ScriptedRandom` giving gap 300 unless noted. Check:
+- [X] T026 [US2] Write double-tap tests in `test/test_keypad_core/test_double_tap.cpp`, defining `run_double_tap_tests()`. Use link `Ready`, switch 1 ON, and `ScriptedRandom` giving gap 300 unless noted. Check:
   - press at t → `down K1 Double` at t, `up` at t+40, `down` at t+300, `up` at t+340: exactly 4 calls with exact times (FR-30, FR-31, FR-32);
   - the gap equals the drawn value at both extremes 200 and 400;
   - holding the button 3000 ms gives still exactly 4 calls, and releasing at t+10 changes nothing (FR-33);
@@ -228,7 +228,7 @@ key-down to key-down). The mode LEDs follow the switches.
   - switch 1 turned OFF at t+100 still completes 4 calls, and a button held past the end produces no single-mode `keyDown` (FR-35);
   - in single mode with K1 held, switch 1 turned ON gives `keyUp(K1)` on the tick the switch debounce completes, and no sequence starts until the button has been released and pressed again (FR-21);
   - mode is sampled at the press edge, so a switch change during the button's debounce window uses the mode at the confirmed edge.
-- [ ] T027 [P] [US2] Write mode-LED tests in `test/test_keypad_core/test_leds.cpp`, defining `run_led_tests()` (the status-LED tests are added by T044):
+- [X] T027 [P] [US2] Write mode-LED tests in `test/test_keypad_core/test_leds.cpp`, defining `run_led_tests()` (the status-LED tests are added by T044):
   - `Outputs.modeLed[n]` equals the debounced `sw[n]` in each of `Pairing`, `Waiting` and `Ready` (FR-41);
   - on the first tick `modeLed` already reflects the first switch sample (FR-42);
   - a 20 ms switch glitch does not change `modeLed` (FR-52);
@@ -237,14 +237,14 @@ key-down to key-down). The mode LEDs follow the switches.
 
 ### Implementation for User Story 2
 
-- [ ] T028 [P] [US2] Implement `lib/keypad_core/gap_source.h` and `gap_source.cpp` per data-model.md §3. `GapSource(Random&, Ms min, Ms max)`; `Ms draw()` uses rejection sampling: `range = max - min + 1`; `limit = 2^32 - (2^32 % range)`, computed in `uint64_t`; redraw while `r >= limit`; return `min + r % range`. Comment FR-32. T025 must pass.
+- [X] T028 [P] [US2] Implement `lib/keypad_core/gap_source.h` and `gap_source.cpp` per data-model.md §3. `GapSource(Random&, Ms min, Ms max)`; `Ms draw()` uses rejection sampling: `range = max - min + 1`; `limit = 2^32 - (2^32 % range)`, computed in `uint64_t`; redraw while `r >= limit`; return `min + r % range`. Comment FR-32. T025 must pass.
 - [ ] T029 [US2] Patch P4 in `lib/HijelHID_BLEKeyboard/src/HijelHID_BLEKeyboard.cpp` and `.h` (research R1, P4):
   - in `_sendKeyReport()`, delete the whole `needsPrime` block (the all-zero report and `delay(50)`), keep the notify retry loop, and keep updating `_lastReportMs`;
   - add a public `void wakeLink();` that, when `_connected` and `millis() - _lastReportMs >= HID_WINDOWS_PRIME_MS`, calls `_pKeyboardInput->setValue(_keyReport, HID_KEYBOARD_REPORT_SIZE)` and `notify()` once, without a delay, and updates `_lastReportMs`.
 
   Mark every change with `// DOTAKEYPAD P4 (NFR-01, NFR-02)`. Save the diff against the pristine commit as `lib/HijelHID_BLEKeyboard/patches/P4-nonblocking-priming.patch` and add a row to `UPSTREAM.md`.
 - [ ] T030 [US2] MANUAL: run spike step S5 (research R9; NFR-01, NFR-02, NFR-04). Build `[env:esp32dev]` with P4 and with `cfg::WAKE_ON_RAW_PRESS = false`. On Windows 11, with `tools/keytest.html`, wait 1 s, 5 s and 30 s before a press, 20 times each, in single and in double-tap mode, and count lost first key-downs. Record the result in `research.md` "Spike results". If any loss occurs, set `WAKE_ON_RAW_PRESS = true` in `include/config.h` and do T032; otherwise mark T032 "not needed (S5: no loss)".
-- [ ] T031 [US2] Extend `lib/keypad_core/key_channel.cpp` with the states `Tap1Down`, `Gap` and `Tap2Down`, following the data-model.md §2 table exactly:
+- [X] T031 [US2] Extend `lib/keypad_core/key_channel.cpp` with the states `Tap1Down`, `Gap` and `Tap2Down`, following the data-model.md §2 table exactly:
   - `Idle` + `Pressed` with `Mode::Double` → `keyDown`, `t0 = now`, `gapMs = gap.draw()`, go to `Tap1Down`;
   - `now - t0 >= TAP_HOLD_MS` → `keyUp`, go to `Gap`;
   - `now - t0 >= gapMs` → `keyDown`, go to `Tap2Down`;
@@ -254,7 +254,7 @@ key-down to key-down). The mode LEDs follow the switches.
 
   Add a time-driven `void poll(Ms now)` called every tick so deadlines fire without edges. Comment FR-21, FR-30–FR-35. T026 must pass.
 - [ ] T032 [US2] (Only if T030 found loss.) Add a test to `test/test_keypad_core/test_double_tap.cpp`: with `Timing.wakeOnRawPress = true`, `HidSink::wake()` is called once on the tick a press candidate first appears for a channel in `Idle`, and never in other states or when the flag is false. Then implement it in `lib/keypad_core/key_channel.cpp` using `Debouncer::rawPressStarted()`. In `src/ble_hid_sink.cpp`, handle `Wake` by calling `kb.wakeLink()` (research R9). Comment NFR-01, NFR-02.
-- [ ] T033 [US2] Update `lib/keypad_core/keypad.cpp`:
+- [X] T033 [US2] Update `lib/keypad_core/keypad.cpp`:
   - derive each channel's mode from its debounced switch (`sw[n]` true → `Mode::Double`), sampled when the channel processes a `Pressed` edge;
   - notify `SingleHeld` channels when their switch's debounced state changes (FR-21);
   - call `poll(now)` on both channels every tick;

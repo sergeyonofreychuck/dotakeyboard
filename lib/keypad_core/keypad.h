@@ -4,6 +4,7 @@
 #pragma once
 
 #include "debouncer.h"
+#include "gap_source.h"
 #include "interfaces.h"
 #include "key_channel.h"
 
@@ -37,12 +38,12 @@ public:
 private:
     Timing timing_;
     const Clock& clock_;
-    Random& random_;
     HidSink& sink_;
     EventLog& log_;
 
     Debouncer btn_[2];
     Debouncer sw_[2];
+    GapSource gap_;    // declared before ch_, which hold a reference to it
     KeyChannel ch_[2];
     bool booted_ = false;
 };
