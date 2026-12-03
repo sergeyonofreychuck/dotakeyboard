@@ -208,8 +208,10 @@ the stack. Tap 1's key-down and key-up (sent 40 ms apart) then arrive together, 
 all 50 presses of [run 3](logs/at06-windows-d17-run3-keytest.tsv); tap 2 is on time. The board
 log shows the link at 7.5 ms / latency 0 throughout and every report handed over within 1 ms, so
 the delay is outside the firmware's key path; the Windows host or its radio is the prime
-suspect. With presses ~1.7 s apart (the [200, 400] run) it was rare. Not yet checked: the same
-run on Linux (separates host from board) and the Windows Bluetooth adapter's power settings.
+suspect. With presses ~1.7 s apart (the [200, 400] run) it was rare. **Linux check (same day,
+same build, same ~3 s spacing)**: host intervals mean 180.0 ms against the board's 180.0, tap-1
+holds normal, so the delay is on the Windows side, not in the board. Not yet checked: the Windows
+Bluetooth adapter's power settings, or another Bluetooth adapter on the Windows PC.
 Possible firmware lever: `WAKE_ON_RAW_PRESS` (T032, `wakeLink()`), but it gains only the 25 ms
 debounce time, less than the observed delay. Periodic keep-alive reports are forbidden (NFR-04).
 
