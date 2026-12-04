@@ -68,3 +68,13 @@
   AT-08 / AT-11 sequence length 100–125 ms, AT-15 interval [60, 115], new edge case with the
   log evidence. ID coverage re-checked against v1.9, including D20. No clarification markers:
   the range was chosen by the user (option A).
+- Re-validated 2026-12-05 after the amendment to `requirements.md` v1.10 (D21): all items still
+  pass. Single mode now works like a pedal: FR-20 one tap per confirmed press (hold 25 ms as
+  FR-31, release ignored, no host autorepeat), FR-21 mode read at the press (a switch change
+  lets a running single tap finish), new FR-22 (a single tap is a sequence of one tap, so
+  FR-34, FR-36 and FR-37 apply, including the 50 ms minimum key-up across mode changes),
+  FR-07 / FR-11 / FR-37 / NFR-01 / NFR-02 wording, US1 scenarios 3, 4, 6 and new 7 (AT-23),
+  US2 scenarios 4 and 5 (AT-09, AT-10), US3 scenario 2 (AT-13), new edge cases, key entities,
+  SC-002, SC-010 range AT-01–AT-23, new SC-012. ID coverage re-checked mechanically against
+  v1.10, including D21. No clarification markers: the in-place amendment and applying the
+  50 ms repeat gap to single taps were chosen by the user.

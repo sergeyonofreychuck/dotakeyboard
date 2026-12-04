@@ -18,7 +18,9 @@ host for now). Amended again 2026-12-04 to `requirements.md` v1.8 (D19: at least
 between two double taps of the same button, FR-37; an early press is deferred, not dropped;
 AT-22). Amended again 2026-12-04 to `requirements.md` v1.9 (D20: double-tap gap narrowed to
 75–100 ms, so the key is up for at least 50 ms between the two taps; host window
-[60, 115] ms).
+[60, 115] ms). Amended again 2026-12-05 to `requirements.md` v1.10 (D21: single mode works
+like a pedal, one tap per press with the double-tap timings, new FR-22; AT-05, AT-09, AT-10
+and AT-13 reworded; new AT-23).
 
 > **Traceability note.** Requirement IDs below (`FR-*`, `NFR-*`, `AT-*`, `D*`) are the IDs of
 > `requirements.md` and MUST be kept unchanged in the plan, the tasks and code comments
@@ -36,14 +38,15 @@ tap. A secondary user is the maker who builds, flashes and verifies the device.
 
 The user plugs the keypad into USB power, pairs it with a Windows 10/11 or Linux computer
 from the normal Bluetooth settings, and types `1` and `2` with the two buttons. With both mode
-switches OFF, each key behaves exactly like a key on a normal keyboard: it is down while the
-button is held and up when released, and the computer's own key repeat applies.
+switches OFF, each button works like a pedal: every press sends exactly one tap of its key (a
+short press and release, held 25 ms, the same tap as in double-tap mode), however long the
+button is held, so the computer never autorepeats it (D21).
 
 **Why this priority**: Without pairing and basic typing there is no product. This alone is a
 usable wireless two-key keyboard.
 
 **Independent Test**: Pair with each host OS and type into a text editor with both switches
-OFF (AT-01, AT-02, AT-04, AT-05, AT-14).
+OFF (AT-01, AT-02, AT-04, AT-05, AT-14, AT-23).
 
 **Acceptance Scenarios**:
 
@@ -53,13 +56,20 @@ OFF (AT-01, AT-02, AT-04, AT-05, AT-14).
 2. **Given** an unpaired keypad and a Linux computer, **When** the user scans, pairs, trusts
    and connects, **Then** presses reach a text editor (AT-02).
 3. **Given** a paired keypad with both switches OFF, **When** the user taps button 1 twenty
-   times and button 2 twenty times, **Then** exactly twenty `1` and twenty `2` appear (AT-04).
-4. **Given** switch 1 OFF, **When** the user holds button 1 for 2 s, **Then** the host
-   autorepeats `1` while it is held and stops at release (AT-05).
+   times and button 2 twenty times, **Then** exactly twenty `1` and twenty `2` appear, and the
+   keypad's log shows every tap held 25 ± 5 ms (AT-04).
+4. **Given** switch 1 OFF, **When** the user holds button 1 for 2 s and releases it, five
+   times, **Then** exactly five `1` appear, with no autorepeat; each tap is sent when the press
+   is confirmed and nothing is sent at the release (AT-05, D21).
 5. **Given** both switches OFF, **When** the user makes 100 quick taps on button 1, **Then**
    exactly 100 `1` appear: contact bounce never adds or loses a character (AT-14).
-6. **Given** a paired keypad, **When** the user holds one button and presses the other,
-   **Then** both keys are reported as down together, as on a normal keyboard (FR-11).
+6. **Given** a paired keypad, **When** the user presses both buttons at almost the same
+   time, **Then** both taps are sent, overlapping if they happen to, and neither delays the
+   other (FR-11).
+7. **Given** switch 1 OFF and a Linux computer, **When** the user presses button 1 as fast as
+   possible, repeatedly, for 20 s, **Then** the number of `1` characters equals the number of
+   taps in the log, and in the log the key stays up for at least 50 ms between two taps
+   (AT-23, FR-22, FR-37).
 
 ---
 
@@ -72,7 +82,7 @@ in double-tap mode. Holding the button longer, or releasing it early, changes no
 press always gives exactly two taps.
 
 **Why this priority**: Double-tap mode is the reason the product exists; single mode alone is
-an ordinary keyboard.
+a two-key pedal.
 
 **Independent Test**: With switch 1 ON, press button 1 fifty times and measure in the host
 timing tool (AT-06 to AT-12, AT-22).
@@ -91,11 +101,13 @@ timing tool (AT-06 to AT-12, AT-22).
    tap of the first press is still running (the log shows the second press before tap 2's
    key-up; the double tap ends 100–125 ms after the first press is confirmed), **Then** exactly `11` appears
    for that pair of presses: the second press is ignored, not queued (AT-08).
-4. **Given** switch 2 OFF and switch 1 ON, **When** the user holds button 2 and presses
-   button 1 while `2` is repeating, **Then** a pair of `1` appears among the `2`s and no key
-   stays down after release (AT-09).
-5. **Given** switch 1 OFF and button 1 held and repeating, **When** the user turns switch 1
-   ON, **Then** the repeat stops at once and mode LED 1 turns on (AT-10).
+4. **Given** switch 2 OFF and switch 1 ON, **When** the user presses buttons 1 and 2 at
+   about the same time, ten times, **Then** exactly twenty `1` and ten `2` appear, at least
+   once key 2's tap falls inside key 1's double tap in the log, and no key stays down (AT-09).
+5. **Given** switch 1 OFF, **When** the user presses and holds button 1, turns switch 1 ON
+   while still holding, releases, and presses button 1 once more, **Then** exactly `111`
+   appears (one tap for the held press, a double tap for the next) and mode LED 1 turns on
+   with the switch (AT-10, FR-21).
 6. **Given** switch 1 ON, **When** the user presses and holds button 1 and turns switch 1 OFF
    within 100 ms, keeping the button held for 2 s, **Then** exactly `11` appears, with no
    autorepeat (AT-11). The switch may turn OFF after the 100–125 ms double tap has ended; the
@@ -128,9 +140,9 @@ Linux (AT-03, AT-13, AT-15, AT-17, AT-18, AT-21).
 
 1. **Given** a keypad bonded to a host that is on, **When** the keypad is power-cycled,
    **Then** it reconnects within 10 s and the first press after reconnecting works (AT-03).
-2. **Given** switch 1 OFF and button 1 held, **When** the host's Bluetooth is turned off, the
-   button released, and Bluetooth turned back on, **Then** after reconnecting no key is stuck
-   and typing works normally (AT-13).
+2. **Given** switch 1 OFF and button 1 held (one `1` typed), **When** the host's Bluetooth is
+   turned off, the button released, and Bluetooth turned back on, **Then** nothing else is
+   typed, after reconnecting no key is stuck, and typing works normally (AT-13).
 3. **Given** switch 1 ON, **When** the keypad is left idle for 30 s and then button 1 is
    pressed once, repeated 10 times, **Then** each press gives exactly `11`, each interval is
    in [60, 115] ms (guidance only on Windows, KL1), and the diagnostic log shows the link did
@@ -221,12 +233,21 @@ AT-19, AT-21), but it does not change what the end user experiences.
   once by a press as autorepeat) merge two taps into one, so an odd number of characters
   appears (D19). During the wait, further presses are ignored, releasing the button changes
   nothing, the mode stays double-tap, and a link drop cancels the double tap.
-- **Switch turned ON while the key is held in single mode**: key-up is sent at once; that held
-  press does not start a double tap (FR-21).
+- **Button held in single mode**: one tap is sent at the press; holding longer or releasing
+  sends nothing, so the computer never autorepeats (FR-20, D21).
+- **Same-button press during its own single tap, or less than 50 ms after its previous tap or
+  double tap ended**: a press during the 25 ms tap is ignored, not queued; a later press that
+  comes too soon is kept and its tap starts once the key has been up for 50 ms, as in
+  double-tap mode (FR-22, FR-34, FR-37). The same 50 ms applies when the mode changes between
+  two presses (single after double, double after single).
+- **Switch turned ON during a single tap, or while the button is still held after it**: the
+  single tap finishes as it started and the held press never starts a double tap; the next
+  press is a double tap (FR-21).
 - **Switch turned OFF during a double tap**: both taps still complete; the still-held button
   never produces a single-mode key-down afterwards (FR-35).
-- **Link lost during a double tap or while a key is held**: the sequence is cancelled and all
-  keys are released, so nothing is stuck on reconnect (FR-07, FR-36).
+- **Link lost during a single tap or double tap, or while its start is deferred**: the
+  sequence is cancelled and all keys are released, so nothing is stuck on reconnect (FR-07,
+  FR-22, FR-36).
 - **Presses while not connected, or connected but not yet authenticated**: dropped, not
   queued and not replayed later; LEDs keep working (FR-06).
 - **Buttons held at power-up**: a button that is down at boot sends nothing until it has been
@@ -268,7 +289,8 @@ AT-19, AT-21), but it does not change what the end user experiences.
   every connection, and MUST never lower it.
 - **FR-06**: While no host is connected **and** authenticated, key events MUST be dropped,
   not queued. The LEDs MUST keep working.
-- **FR-07**: On disconnect, any running double tap MUST be cancelled and all keys released.
+- **FR-07**: On disconnect, any running single tap or double tap MUST be cancelled and all
+  keys released.
 - **FR-08**: Holding both buttons at power-up or reset for 3000 ms MUST erase all stored
   pairings and enter pairing mode; the status LED switches to the fast blink at 3 s. Buttons
   held at boot send no key events until released once. Releasing either button before 3 s
@@ -283,14 +305,23 @@ AT-19, AT-21), but it does not change what the end user experiences.
 - **FR-10**: Button 1 MUST send the top-row `1` key, button 2 the top-row `2` key, with no
   modifiers. Numeric-keypad keys MUST NOT be used.
 - **FR-11**: The two buttons MUST work independently in any combination of states and modes;
-  every key currently down is reported together.
+  every key currently down is reported together (e.g. a single tap of `1` during a double tap
+  of `2`).
 
 **Single mode (switch OFF)**
 
-- **FR-20**: The key MUST mirror the button: confirmed press → key down, confirmed release →
-  key up. The host's own key repeat applies; the keypad MUST NOT generate repeats.
-- **FR-21**: If the switch turns ON while the key is held in single mode, key-up MUST be sent
-  at once; that press MUST NOT start a double tap. The new mode applies from the next press.
+- **FR-20**: Like a pedal, a confirmed press MUST send one tap at once, without waiting for
+  release: key down, held 25 ms (the same hold as FR-31), key up (D21). Holding or releasing
+  the button MUST NOT affect it: one press gives exactly one tap. The key is down only for the
+  hold, so the host's key repeat does not start, and the keypad MUST NOT generate repeats.
+- **FR-21**: The mode of a press is the one read when the press is confirmed. If the switch
+  turns ON during a single tap, or while its start is deferred (FR-37), the single tap MUST
+  finish as it started; that press MUST NOT start a double tap, even if the button is still
+  held. The new mode applies from the next press.
+- **FR-22**: A single tap counts as a sequence of one tap: a new press of the same button
+  during it, or while its start is deferred, MUST be ignored, not queued (FR-34); a link drop
+  MUST cancel it and release all keys (FR-36); and the 50 ms minimum key-up between two
+  sequences of the same button applies whatever their modes (FR-37) (D21).
 
 **Double-tap mode (switch ON)**
 
@@ -309,11 +340,11 @@ AT-19, AT-21), but it does not change what the end user experiences.
   press that started in double-tap mode never produces a single-mode key-down.
 - **FR-36**: If the link drops during a double tap, or while its start is deferred (FR-37),
   it MUST be cancelled and all keys released.
-- **FR-37**: Between two double taps of the same button, the key MUST stay up for at least
-  50 ms (build-time setting), from tap 2's key-up to the next tap 1's key-down (D19). A press
-  confirmed earlier MUST NOT be dropped: its double tap starts as soon as the 50 ms have
-  passed, keeping the mode read at the press. The other button is never delayed, and single
-  mode is not affected.
+- **FR-37**: Between two sequences of the same button (single taps or double taps, in any
+  combination, FR-22), the key MUST stay up for at least 50 ms (build-time setting), from the
+  last key-up of one to the first key-down of the next (D19, D21). A press confirmed earlier
+  MUST NOT be dropped: its sequence starts as soon as the 50 ms have passed, keeping the mode
+  read at the press. The other button is never delayed.
 
 **Mode switches and LEDs**
 
@@ -357,10 +388,10 @@ AT-19, AT-21), but it does not change what the end user experiences.
 
 - **NFR-01 Responsiveness**: The keypad MUST hand each key report to its Bluetooth stack
   within 5 ms of a confirmed press or release; a tap 1 deferred by FR-37 within 5 ms of the
-  end of the deferral (D19). End-to-end latency to the computer also depends on the Bluetooth
+  end of the deferral (D19), for single taps too (D21). End-to-end latency to the computer also depends on the Bluetooth
   connection interval.
-- **NFR-02 Timing accuracy**: On the keypad (log timestamps), tap hold and tap-to-tap
-  interval MUST be within ±5 ms of target. On the host (timing page), double-tap
+- **NFR-02 Timing accuracy**: On the keypad (log timestamps), tap hold (single and
+  double-tap mode) and tap-to-tap interval MUST be within ±5 ms of target. On the host (timing page), double-tap
   intervals SHOULD be in [60, 115] ms; occasional host-side outliers do not fail this
   requirement, because the purpose is a varying, not a constant, delay (requirements D15).
   On Windows the host-side window does not apply after an idle pause (KL1).
@@ -390,10 +421,12 @@ AT-19, AT-21), but it does not change what the end user experiences.
 
 ### Key Entities
 
-- **Key channel**: one per button. Holds its key (`1` or `2`), its mode (single or
-  double-tap, from its switch), and its state (idle, held in single mode, double tap waiting
-  for the 50 ms minimum key-up (FR-37), double tap running, waiting for release after boot or
-  after a double tap).
+- **Key channel**: one per button. Holds its key (`1` or `2`), the mode of its current press
+  (single or double-tap, read from its switch at the press), and its state (idle, sequence
+  waiting for the 50 ms minimum key-up (FR-37), single tap or double tap running, waiting for
+  release after boot or after a sequence).
+- **Single tap**: one tap of one key with the same fixed hold as a double tap (25 ms), sent
+  at the confirmed press; a sequence of one tap (FR-22, D21).
 - **Double-tap sequence**: two taps of one key with a fixed hold (25 ms) and a random gap
   (75–100 ms, key-down to key-down), drawn fresh for each press, so the key is up for at
   least 50 ms between the taps (D20); can be cancelled only by a
@@ -414,8 +447,9 @@ AT-19, AT-21), but it does not change what the end user experiences.
 - **SC-001**: A user pairs the keypad with Windows 11 and with Linux using only the operating
   system's own Bluetooth settings, with no driver and no passkey, on the first attempt
   (AT-01, AT-02).
-- **SC-002**: In single mode, 100% of presses produce exactly one character: 20/20 per key
-  in AT-04 and 100/100 quick taps in AT-14.
+- **SC-002**: In single mode, 100% of presses produce exactly one character, however long the
+  button is held: 20/20 per key in AT-04, 5/5 two-second holds with no autorepeat in AT-05,
+  and 100/100 quick taps in AT-14.
 - **SC-003**: In double-tap mode, 50 presses produce exactly 100 characters; on Linux the
   measured intervals fall in [60, 115] ms (occasional outliers allowed, D15), with
   min < 85 ms, max > 90 ms and standard deviation > 5 ms, so the gaps visibly vary like a
@@ -433,11 +467,14 @@ AT-19, AT-21), but it does not change what the end user experiences.
   (AT-12, AT-20).
 - **SC-009**: In every disconnect scenario tested, zero keys remain stuck down after
   reconnecting (AT-13).
-- **SC-010**: Every acceptance test AT-01 to AT-22 passes on both Windows 11 and Linux,
+- **SC-010**: Every acceptance test AT-01 to AT-23 passes on both Windows 11 and Linux,
   unless the test names one OS; on Windows the host-side timing guidance is excepted (KL1).
 - **SC-011**: When button 1 is pressed as fast as possible in double-tap mode for 20 s, the
   computer always receives an even number of characters, exactly two per double tap, and
   never a merged pair (AT-22).
+- **SC-012**: When button 1 is pressed as fast as possible in single mode for 20 s, the
+  computer receives exactly one character per tap in the log, and never a merged or extra
+  one (AT-23).
 
 ## Assumptions
 

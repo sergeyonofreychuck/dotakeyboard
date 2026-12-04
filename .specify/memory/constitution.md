@@ -1,3 +1,31 @@
+<!--
+Sync Impact Report
+==================
+Version change: 1.0.1 → 1.1.0
+Bump rationale: MINOR. Principle V's repeat rule is materially changed for requirements v1.10
+(D21): single mode no longer mirrors the button with host autorepeat; one press gives exactly
+one tap however long the button is held. No principle is removed or renamed.
+
+Modified principles:
+  - V. Fail-Safe Key Output (title unchanged): bullet "The firmware never generates key repeats
+    itself; autorepeat belongs to the host OS (FR-20)" → firmware MUST NOT generate repeats;
+    in single mode one press = one key-down + one key-up however long it is held (e.g. 10 s
+    hold = one press/release); the key is never down long enough for host autorepeat
+    (FR-20, FR-22, D21).
+
+Added sections: none
+Removed sections: none
+
+Dependent artifacts (read the constitution at runtime, not modified by this command):
+  - .specify/templates/plan-template.md, spec-template.md, tasks-template.md: no edit required.
+  - specs/001-ble-two-key-keypad/plan.md Constitution Check: re-check Principle V for D21 in
+    the next /speckit-plan run.
+
+Source: requirements.md v1.10 (2026-12-05, D21).
+
+Deferred TODOs: none. Remove this report before committing (as in earlier amendments).
+-->
+
 # DotaKeypad Firmware Constitution
 
 ## Core Principles
@@ -84,7 +112,10 @@ The host MUST never see a stuck, phantom, duplicated or queued key.
 - A repeated press of the same key during its sequence is ignored, not queued (FR-34). A press
   never changes mode mid-flight: mode changes apply from the next press (FR-21, FR-35).
 - Buttons held at boot produce no key events until released once (FR-08).
-- The firmware never generates key repeats itself; autorepeat belongs to the host OS (FR-20).
+- The firmware MUST NOT generate key repeats. In single mode one press gives exactly one tap,
+  one key-down and one key-up, however long the button is held: a button held for 10 s
+  produces a single press/release. The key is never left down long enough for host autorepeat
+  to start (FR-20, FR-22, D21).
 - Mode LEDs reflect the switches regardless of BLE state (FR-41); the watchdog stays enabled
   (NFR-05).
 
@@ -177,4 +208,4 @@ problems are otherwise invisible.
   `/speckit-analyze` before implementation, and at every code review, where reviewers verify
   the merge gates above and reject undocumented deviations.
 
-**Version**: 1.0.1 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-04
+**Version**: 1.1.0 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-05
