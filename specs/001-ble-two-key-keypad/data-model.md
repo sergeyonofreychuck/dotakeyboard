@@ -29,7 +29,7 @@ One instance per input: `BTN_1`, `BTN_2`, `SW_DOUBLE_1`, `SW_DOUBLE_2`.
 - Also reports `rawPressStart`: the tick at which a new press candidate first appears
   (used only for the optional link wake, research R9).
 
-## 2. Key channel (`KeyChannel`): FR-10, FR-11, FR-20–FR-36
+## 2. Key channel (`KeyChannel`): FR-10, FR-11, FR-20–FR-37
 
 One per button; `key` ∈ {`KEY_1` = 0x1E, `KEY_2` = 0x1F}. Channels share nothing except the
 `HidSink`, so they are independent (FR-11).
@@ -37,10 +37,12 @@ One per button; `key` ∈ {`KEY_1` = 0x1E, `KEY_2` = 0x1F}. Channels share nothi
 | Field | Type | Meaning |
 |---|---|---|
 | `key` | HID usage | 0x1E or 0x1F |
-| `state` | enum | `Idle`, `SingleHeld`, `Tap1Down`, `Gap`, `Tap2Down`, `WaitRelease` |
+| `state` | enum | `Idle`, `SingleHeld`, `Deferred`, `Tap1Down`, `Gap`, `Tap2Down`, `WaitRelease` |
 | `t0` | ms | tick at which tap 1 key-down was emitted |
 | `gapMs` | uint16 | drawn per sequence, ∈ [`DOUBLE_GAP_MIN_MS`, `DOUBLE_GAP_MAX_MS`] |
 | `buttonDown` | bool | debounced button state (tracked in every state) |
+| `lastUp` | ms | tick of the last tap 2 key-up (FR-37, D19) |
+| `hasLastUp` | bool | `lastUp` is valid and less than `DOUBLE_REPEAT_GAP_MS` ago; false at boot, cleared once the gap has passed |
 
 The **mode** is read from the debounced switch at the moment of a press edge, and whenever
 it changes while in `SingleHeld`.
@@ -53,14 +55,17 @@ it changes while in `SingleHeld`.
 | *(boot)* | button released at first sample | — | `Idle` |
 | `Idle` | raw press candidate appears, wake enabled | `wake()` (R9, optional) | `Idle` |
 | `Idle` | `Pressed`, mode Single | `keyDown(key)` | `SingleHeld` (FR-20) |
-| `Idle` | `Pressed`, mode Double | `keyDown(key)`; `t0 = now`; `gapMs = draw()` | `Tap1Down` (FR-30, FR-32) |
+| `Idle` | `Pressed`, mode Double, `hasLastUp` and `now − lastUp < DOUBLE_REPEAT_GAP_MS` | — | `Deferred` (FR-37) |
+| `Idle` | `Pressed`, mode Double, otherwise | `keyDown(key)`; `t0 = now`; `gapMs = draw()` | `Tap1Down` (FR-30, FR-32) |
+| `Deferred` | `now − lastUp ≥ DOUBLE_REPEAT_GAP_MS` | `keyDown(key)`; `t0 = now`; `gapMs = draw()` | `Tap1Down` (FR-37, FR-30, FR-32) |
 | `SingleHeld` | `Released` | `keyUp(key)` | `Idle` (FR-20) |
 | `SingleHeld` | switch → ON (debounced) | `keyUp(key)` | `WaitRelease` (FR-21) |
 | `Tap1Down` | `now − t0 ≥ TAP_HOLD_MS` | `keyUp(key)` | `Gap` (FR-31) |
 | `Gap` | `now − t0 ≥ gapMs` | `keyDown(key)` | `Tap2Down` (FR-32) |
-| `Tap2Down` | `now − t0 ≥ gapMs + TAP_HOLD_MS` | `keyUp(key)` | `buttonDown ? WaitRelease : Idle` (FR-33, FR-35) |
-| `Tap1Down`/`Gap`/`Tap2Down` | `Pressed` / `Released` of this button | — (only `buttonDown` updates) | unchanged (FR-33, FR-34) |
-| `Tap1Down`/`Gap`/`Tap2Down` | switch changes | — | unchanged (FR-35) |
+| `Tap2Down` | `now − t0 ≥ gapMs + TAP_HOLD_MS` | `keyUp(key)`; `lastUp = now`; `hasLastUp = true` | `buttonDown ? WaitRelease : Idle` (FR-33, FR-35, FR-37) |
+| `Idle`/`WaitRelease`/`SingleHeld` | `hasLastUp` and `now − lastUp ≥ DOUBLE_REPEAT_GAP_MS` | `hasLastUp = false` | unchanged (wrap safety) |
+| `Deferred`/`Tap1Down`/`Gap`/`Tap2Down` | `Pressed` / `Released` of this button | — (only `buttonDown` updates) | unchanged (FR-33, FR-34, FR-37) |
+| `Deferred`/`Tap1Down`/`Gap`/`Tap2Down` | switch changes | — | unchanged (FR-35, FR-37) |
 | `WaitRelease` | `Released` | — | `Idle` |
 | any | **link lost** | cancel; core emits one `releaseAll()` | `buttonDown ? WaitRelease : Idle` (FR-07, FR-36) |
 
@@ -68,9 +73,13 @@ it changes while in `SingleHeld`.
 - A press that started in double-tap mode produces exactly 2 key-downs and 2 key-ups, or is
   cancelled by link loss, and never produces a single-mode key-down (FR-33, FR-35).
 - The channel never emits two key-downs without a key-up between them, so no key is stuck.
-- `TAP_HOLD_MS < DOUBLE_GAP_MIN_MS` (static_assert), so taps never overlap. With the D18
-  values (25 < 50) the key is up for at least 25 ms between the taps, and a sequence lasts
-  75–125 ms from the confirmed press.
+- Between tap 2's key-up of one sequence and tap 1's key-down of the next sequence of the
+  same channel there are at least `DOUBLE_REPEAT_GAP_MS` (FR-37, D19). A press that reaches
+  `Deferred` always produces exactly 2 key-downs and 2 key-ups, or is cancelled by link loss
+  before emitting anything.
+- `TAP_HOLD_MS < DOUBLE_GAP_MIN_MS` (static_assert), so taps never overlap. With the D20
+  values (25 < 75) the key is up for at least 50 ms between the taps, and a sequence lasts
+  100–125 ms from the confirmed press.
 
 ## 3. Gap draw (`GapSource`): FR-32
 

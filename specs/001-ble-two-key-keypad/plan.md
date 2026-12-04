@@ -6,13 +6,16 @@
 `requirements.md` v1.4, constitution v1.0.0. Amended 2026-12-04 to `requirements.md` v1.6
 (D17: double-tap gap 100–250 ms), constitution v1.0.1. Amended again 2026-12-04 to
 `requirements.md` v1.7 (D18: gap 50–100 ms, tap hold 25 ms, known limitation KL1); see
-[Amendment D18](#amendment-d18-design-impact).
+[Amendment D18](#amendment-d18-design-impact). Amended again 2026-12-04 to `requirements.md`
+v1.8 (D19: at least 50 ms key-up between two double taps, FR-37); see
+[Amendment D19](#amendment-d19-design-impact). Amended again 2026-12-04 to `requirements.md`
+v1.9 (D20: gap 75–100 ms); see [Amendment D20](#amendment-d20-design-impact).
 
 ## Summary
 
 Firmware for an ESP32 (ESP-WROOM-32) two-key BLE HID keyboard. The keys type `1` and `2`.
 Each key has a switchable double-tap mode: one press sends two taps with a uniformly random
-50–100 ms key-down-to-key-down gap and a 25 ms tap hold (D18). There are mode LEDs and a Bluetooth status LED, and the
+75–100 ms key-down-to-key-down gap and a 25 ms tap hold (D18, D20). There are mode LEDs and a Bluetooth status LED, and the
 device is USB-powered with every power-saving feature off.
 
 Technical approach:
@@ -63,7 +66,7 @@ tests AT-01–AT-21 on Windows 11 and Linux with `tools/keytest.html` and the se
 **Project Type**: Embedded firmware (PlatformIO project) plus one static HTML test tool.
 
 **Performance Goals**: debounced edge → HID report handed to the stack ≤ 5 ms (NFR-01); tap
-hold and gap ±5 ms on the device, gap within [35, 115] ms on the host (NFR-02; not on Windows after idle, KL1); input
+hold and gap ±5 ms on the device, gap within [60, 115] ms on the host (NFR-02, D20; not on Windows after idle, KL1); input
 sampling every 1 ms (NFR-03, ≤ 2 ms required); LED reaction ≤ 50 ms (mode) and ≤ 100 ms
 (status).
 
@@ -112,6 +115,59 @@ becomes known limitation KL1 is research R9.
   AT-08 (reworded: the second press must land during the running sequence) and AT-15 are
   re-run; earlier results do not count ([quickstart](quickstart.md) §4).
 
+## Amendment D19: design impact
+
+`requirements.md` v1.8 (D19, 2026-12-04) adds FR-37: between two double taps of the same
+button the key stays up for at least `DOUBLE_REPEAT_GAP_MS` = 50 ms, from tap 2's key-up to
+the next tap 1's key-down. A press confirmed earlier is deferred, not dropped. Cause and
+alternatives: research R13.
+
+- **State machine** (data-model §2): `KeyChannel` gets a new state `Deferred` and two fields,
+  `lastUp` (tick of the last tap 2 key-up) and `hasLastUp`. The `Tap2Down` exit records
+  `lastUp`. A double-mode press confirmed in `Idle` with `now − lastUp < DOUBLE_REPEAT_GAP_MS`
+  goes to `Deferred` and emits nothing; `poll()` starts the sequence (tap 1 key-down, `t0`,
+  gap draw) on the first tick with `now − lastUp ≥ DOUBLE_REPEAT_GAP_MS`. `Deferred` counts
+  as "in sequence" for button edges (FR-33, FR-34) and switch changes (FR-35); `cancel()`
+  leaves it like any sequence state (FR-36), with nothing to release. The `WaitRelease` path
+  needs no special case: the press after the release is checked against `lastUp` the same
+  way. `hasLastUp` is cleared once the gap has passed, so a `millis()` wrap after 49.7 days
+  can never defer a press. Single mode and the other channel never look at `lastUp` (FR-11).
+- **Ordering in one tick**: `poll()` runs before `step()` (unchanged), so a press confirmed on
+  the tick of tap 2's key-up is deferred, never started on the same tick.
+- **Configuration**: `include/config.h` gets `DOUBLE_REPEAT_GAP_MS = 50` (`FR-37, D19`);
+  `kp::Timing` gets `repeatGap` after `gapMax`, filled in `src/main.cpp` and the test harness
+  ([config contract](contracts/config.md), [core interfaces](contracts/core-interfaces.md)).
+- **HID path and log**: unchanged. The deferred tap 1 is posted when it is emitted, so its
+  `t0` in the `KEY` line is the emission tick, and the `W KEY … late` check (NFR-01) applies
+  from the end of the deferral, as the NFR-01 exception requires. The up→down time between
+  sequences is read from consecutive `KEY` lines (AT-22).
+- **Unit tests** (Constitution II, written first): deferral when the next press is confirmed
+  on the same tick as tap 2's key-up and 20 ms after it; no deferral at ≥ 50 ms; extra presses
+  during the deferral ignored; release during the deferral still gives two taps; switch OFF
+  during the deferral keeps double-tap; link loss during the deferral emits only the
+  `releaseAll`; the other key and single mode are never delayed; after a `WaitRelease` the
+  next press is still held to 50 ms; `cfg::DOUBLE_REPEAT_GAP_MS == 50`.
+- **Docs**: README (double-tap description and configuration table); acceptance AT-22 added
+  to acceptance-results.md.
+
+## Amendment D20: design impact
+
+`requirements.md` v1.9 (D20, 2026-12-04) narrows the gap (FR-32) from [50, 100] to
+**[75, 100] ms**, so with the unchanged 25 ms hold the key is up for at least 50 ms between
+the two taps, the same minimum as between sequences (FR-37). Evidence: a Linux run where one
+complete, on-time sequence with a 30 ms key-up lost a tap on the host
+([log](logs/d20-linux-btn2-lost-tap.log)); research R8 "D20".
+
+- **No design change**: constants only. `include/config.h` → `DOUBLE_GAP_MIN_MS = 75`
+  (`FR-32, D20`). `static_assert(TAP_HOLD_MS < DOUBLE_GAP_MIN_MS)` holds (25 < 75). A
+  sequence lasts 100–125 ms from the confirmed press.
+- **Unit tests**: `test_gap_limits_match_fr32` expects 75 / 100. The χ² cutoff is derived from
+  `RANGE` (26 bins, 25 degrees of freedom, cutoff ≈ 52.7). The shared test gap `GAP = 75`
+  stays valid (the minimum), so every sequence-timing test keeps its times.
+- **Host tool**: `tools/keytest.html` → `GAP_MIN = 60`, `GAP_MAX = 115`, lead text.
+- **README**: 75–100 ms gap, host range 60–115 ms, configuration table.
+- **Acceptance**: AT-06, AT-08, AT-15 and AT-22 run on the D20 build.
+
 ## Constitution Check
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
@@ -137,6 +193,17 @@ thresholds and documents change. requirements.md was amended first (I); the core
 updated before the constants (II); timing stays tick-driven with no blocking (III); KL1 adds
 no keep-alive or fake report (IV, NFR-04); all values stay in `include/config.h` (VI). No new
 Complexity Tracking entry.
+
+**Re-check for D19 (2026-12-04): PASS.** requirements.md was amended first, with the NFR-01
+exception recorded (I). The change is a pure `keypad_core` state, tested before it is
+implemented (II). The deferral is a tick-driven deadline in `poll()`, with no `delay()` or
+waiting (III). No report is invented or repeated (IV, V: the deferred press still gives
+exactly two taps, link loss still releases everything once). The 50 ms value is in
+`include/config.h` (VI). Nothing new in the log (VII). No new Complexity Tracking entry.
+
+**Re-check for D20 (2026-12-04): PASS.** requirements.md amended first (I); the gap test is
+updated before the constant (II); only a `config.h` value, the host tool thresholds and
+documents change (III–VII unaffected). No new Complexity Tracking entry.
 
 ### Implementation re-check (T056, 2026-12-03)
 
@@ -252,6 +319,10 @@ NFR-12/FR-05 checks sit in one reviewable file. `[env:native]` compiles only
   Check passes.
 - Phase 2 (tasks): complete, see [tasks.md](tasks.md).
 - Amendment D18 (2026-12-04): plan, research R8/R9, data model, contracts and quickstart
-  updated; tasks to be added by `/speckit-tasks` (or `/speckit-converge`).
+  updated; tasks in Phase 10.
+- Amendment D19 (2026-12-04): plan, research R13, data model, contracts and quickstart
+  updated; tasks in Phase 11.
+- Amendment D20 (2026-12-04): plan, research R8, data model, contracts and quickstart
+  updated; tasks in Phase 12.
 - Implementation: all code tasks done (T032 not needed after T030). Remaining: the MANUAL
   acceptance tasks T024, T034, T041, T042, T049, T051, T052, T057.

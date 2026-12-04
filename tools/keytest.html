@@ -63,7 +63,7 @@
 <h1>DotaKeypad key timing test</h1>
 <p class="lead">Press the keypad keys <b>1</b> and <b>2</b> with this page focused. Nothing is typed;
   every key-down and key-up is timed here. Pass hints: gaps between key-downs of the same key in
-  [35, 115] ms, holds within 25 ± 15 ms. On Windows these hints are not meaningful after an idle
+  [60, 115] ms, holds within 25 ± 15 ms. On Windows these hints are not meaningful after an idle
   pause: the first tap can arrive late (known limitation KL1).</p>
 
 <div class="bar">
@@ -96,7 +96,7 @@
 <script>
 "use strict";
 // FR-61, NFR-02. Statistics: same-key down->down intervals < 1000 ms, autorepeat excluded.
-const GAP_MIN = 35, GAP_MAX = 115;         // host window for the 50-100 ms gap (AT-06, NFR-02, D18)
+const GAP_MIN = 60, GAP_MAX = 115;         // host window for the 75-100 ms gap (AT-06, NFR-02, D20)
 const HOLD_TARGET = 25, HOLD_TOL = 15;      // tap hold 25 +/- 15 ms (FR-31, D18)
 const STATS_MAX_INTERVAL = 1000;
 

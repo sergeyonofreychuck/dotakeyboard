@@ -181,12 +181,12 @@ library block (P4 residue, notify retries) would stall input sampling and the se
   `TAP_HOLD_MS` = 25 ms (D18; 40 ms before). A deadline fires on
   the first tick with `now − t0 ≥ offset` (wrap-safe unsigned arithmetic). Worst-case
   firmware error is 1 tick + task jitter, well under ±5 ms (NFR-02).
-- Gap: uniform integer in [50, 100] (D18; [100, 250] under D17, [200, 400] before) using
-  **rejection sampling** over the 32-bit `Random` (reject values ≥ 2³² − (2³² mod 51); for 51
-  values that rejects only 2³² − 1), so there is no modulo bias (FR-32). On the device,
+- Gap: uniform integer in [75, 100] (D20; [50, 100] under D18, [100, 250] under D17,
+  [200, 400] before) using **rejection sampling** over the 32-bit `Random` (reject values
+  ≥ 2³² − (2³² mod 26)), so there is no modulo bias (FR-32). On the device,
   `Random` wraps `esp_random()`. The hardware RNG is fed by RF noise while BLE is on.
-- The host-side window [35, 115] ms absorbs ±7.5 ms connection-interval quantisation on each
-  key-down (±15 ms margin, kept from D17).
+- The host-side window [60, 115] ms (D20) absorbs ±7.5 ms connection-interval quantisation on
+  each key-down (±15 ms margin, kept from D17).
 
 **D18 tap hold (2026-12-04)**: with the 50 ms minimum gap, the 40 ms hold would leave the key
 up for only 10 ms between the taps. That is less than two 7.5 ms connection intervals, and an
@@ -198,6 +198,28 @@ and see one press.
 - *Alternatives*: keep 40 ms (10 ms up, rejected for the frame-sampling risk); 20 ms (30 ms
   up, but a few applications ignore very short presses).
 - The host hold guidance follows: 25 ± 15 ms (AT-06).
+
+**D20 gap minimum (2026-12-04)**: on Linux, with the D19 build, a double tap on `BTN_2`
+pressed at a normal pace gave one character. The serial log
+([log](logs/d20-linux-btn2-lost-tap.log), board time 65 580 ms) shows that sequence complete
+and on time: down, up +25, down +55, up +80, each with the BLE stack within 1 ms. All 44
+sequences of the run were complete (holds 24–25 ms, gaps 51–98 ms, no warning or drop). The
+failing one had the second-shortest key-up between its taps, 30 ms (range 26–73 ms). An
+application that samples key state at intervals misses a release shorter than its sampling
+period with a probability that grows as the release gets shorter, and BLE delivery shifts each
+event by up to 7.5 ms, so a 25–30 ms release is at risk.
+- *Decision* (user choice, option A): gap [75, 100] ms, hold 25 ms unchanged, so the key-up
+  between the taps is ≥ 50 ms, the same as between sequences (FR-37, D19).
+- *Alternatives*: [75, 125] ms (keeps a 50 ms random spread, ~25 ms slower on average;
+  rejected by the user); a longer hold (would need an even larger gap minimum for the same
+  key-up); confirming first with `evtest` on the host (still possible; not needed for the
+  decision because the device side is proven correct).
+- Statistics: a uniform gap over [75, 100] has σ ≈ 7.5 ms; AT-06 guidance min < 85,
+  max > 90, σ > 5 ms.
+- **Retest (T089, 2026-12-04): hypothesis refuted.** With the D20 build a tap was lost again,
+  in a complete, on-time sequence with a 70 ms key-up
+  ([log](logs/d20-linux-btn2-check.log), board 350 621 ms; 105 sequences, all complete). The
+  cause is still open: [OI-001](../../open-issues/OI-001-lost-tap-in-double-tap-on-linux.md).
 
 ## R9. Windows "first report after idle" behaviour
 
@@ -271,6 +293,39 @@ synchronously from the caller's task. All FR-60 lines are produced by the firmwa
 - key events from the `hid` task when the library is called, with `millis()` plus the core's
   t0 and the mode;
 - switch changes from the core's debounced events.
+
+## R13. Minimum key-up between double taps (D19)
+
+**Finding (2026-12-04, Linux, both the [100, 250] and the [50, 100] builds)**: pressing
+`BTN_1` very fast in double-tap mode sometimes gives an odd number of characters. The core
+emits exactly down, up, down, up per sequence, but a press confirmed on or just after the tick
+of tap 2's key-up started the next sequence at once (`poll()` ends the sequence, then `step()`
+starts the next one in the same tick). The host then saw `up(1)` and `down(1)` 0–8 ms apart,
+and at a 7.5 ms connection interval usually in the same connection event. Applications that
+sample key state once per frame (~16.7 ms at 60 fps), or that treat a release followed within
+~1 ms by a press of the same key as autorepeat (a common X11 client heuristic, used for
+example by SDL), merge the two taps. Inside a sequence the key-up is ≥ 25 ms (D18), and in
+single mode debounce keeps it ≥ 25 ms, so only the time between sequences was unbounded. An
+earlier AT-08 run already logged a press confirmed 7 ms after a sequence ended.
+
+**Decision**: FR-37: at least `DOUBLE_REPEAT_GAP_MS` = 50 ms from tap 2's key-up to the next
+tap 1's key-down of the same button. A press confirmed earlier waits in a new `Deferred` state
+of `KeyChannel` and starts its sequence when the 50 ms have passed. 50 ms is about three
+frames at 60 fps and more than six connection intervals, and far above the ~1 ms autorepeat
+heuristic (user choice: acceptable for the use case).
+
+**Alternatives considered**:
+- *Drop the early press* (treat it like a press during the sequence): simpler, but some fast
+  presses would produce nothing at all; rejected by the user in favour of deferral.
+- *Delay in the `hid` task*: would put timing outside the tested core and need its own clock
+  handling; rejected (Constitution II, III).
+- *A shorter minimum (e.g. 25 ms, as inside a sequence)*: enough for the autorepeat heuristic
+  and the radio, but close to one to two frames for frame-sampling applications; 50 ms costs
+  nothing in the use case.
+
+**Remaining risk**: a report silently dropped by the library after ~20 ms of failed
+`notify()` (its own log is off, R12) would also give an odd count. AT-22 compares the host's
+count with the device log, which separates the two causes.
 
 ## Spike plan (requirements §7.4, first task)
 

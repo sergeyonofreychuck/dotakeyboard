@@ -11,8 +11,8 @@ Keypad::Keypad(const Timing& timing, const Clock& clock, Random& random, HidSink
       btn_{Debouncer(timing.debounce), Debouncer(timing.debounce)},
       sw_{Debouncer(timing.debounce), Debouncer(timing.debounce)},
       gap_(random, timing.gapMin, timing.gapMax),  // FR-32
-      ch_{KeyChannel(Key::K1, sink, gap_, timing.tapHold),  // FR-10, FR-11
-          KeyChannel(Key::K2, sink, gap_, timing.tapHold)},
+      ch_{KeyChannel(Key::K1, sink, gap_, timing.tapHold, timing.repeatGap),  // FR-10, FR-11, FR-37
+          KeyChannel(Key::K2, sink, gap_, timing.tapHold, timing.repeatGap)},
       statusLed_(timing.fastHalfPeriod, timing.slowHalfPeriod),  // FR-43
       gesture_(timing.pairingResetHold) {}                         // FR-08
 

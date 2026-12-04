@@ -1,4 +1,4 @@
-// Double-tap tests (NFR-08): FR-21, FR-30..FR-35, FR-11.
+// Double-tap tests (NFR-08): FR-21, FR-30..FR-35, FR-37, FR-11.
 #include <unity.h>
 
 #include <vector>
@@ -214,6 +214,160 @@ void test_mode_sampled_at_confirmed_press_edge() {
     }
 }
 
+// ---- FR-37, D19: at least REPEAT ms key-up between two sequences of the same button ----
+
+// Starts a default sequence on key 1, confirmed at t = 125 (raw press 100, raw release 130,
+// confirmed 155), with one more gap value queued for the next sequence. Returns E, the tick
+// of its tap 2 key-up.
+Ms firstSequence(Harness& h) {
+    h.in.sw[0] = true;
+    h.rnd.push(rawForGap(GAP));
+    h.rnd.push(rawForGap(GAP));
+    h.runUntil(100);
+    h.in.btn[0] = true;
+    h.runUntil(130);
+    h.in.btn[0] = false;
+    return 100 + DEB + GAP + HOLD;
+}
+
+// Raw press so that it is confirmed on tick c.
+void pressConfirmedAt(Harness& h, Ms c, int n = 0) {
+    h.runUntil(c - DEB);
+    h.in.btn[n] = true;
+}
+
+void test_repeat_gap_matches_fr37() {
+    TEST_ASSERT_EQUAL_UINT32(50, cfg::DOUBLE_REPEAT_GAP_MS);
+}
+
+// The next press confirmed on the very tick of tap 2's key-up waits REPEAT ms.
+void test_press_on_tap2_up_tick_is_deferred() {
+    Harness h;
+    const Ms e = firstSequence(h);
+    pressConfirmedAt(h, e);
+    h.runUntil(e + 300);
+    h.in.btn[0] = false;
+    h.runUntil(2000);
+    TEST_ASSERT_EQUAL_size_t(8, h.sink.calls.size());
+    expectSequence(h.sink.calls, 0, Key::K1, 100 + DEB, GAP);
+    expectSequence(h.sink.calls, 4, Key::K1, e + REPEAT, GAP);
+}
+
+void test_press_inside_repeat_gap_is_deferred() {
+    Harness h;
+    const Ms e = firstSequence(h);
+    pressConfirmedAt(h, e + 20);
+    h.runUntil(e + 300);
+    h.in.btn[0] = false;
+    h.runUntil(2000);
+    TEST_ASSERT_EQUAL_size_t(8, h.sink.calls.size());
+    expectSequence(h.sink.calls, 4, Key::K1, e + REPEAT, GAP);
+}
+
+void test_press_after_repeat_gap_starts_at_once() {
+    Harness h;
+    const Ms e = firstSequence(h);
+    pressConfirmedAt(h, e + REPEAT + 10);
+    h.runUntil(e + 300);
+    h.in.btn[0] = false;
+    h.runUntil(2000);
+    TEST_ASSERT_EQUAL_size_t(8, h.sink.calls.size());
+    expectSequence(h.sink.calls, 4, Key::K1, e + REPEAT + 10, GAP);
+}
+
+// FR-34: presses while the start is deferred are ignored, not queued. With the default
+// 25 ms debounce a release and a new press take >= 50 ms, so this uses a 5 ms debounce.
+void test_presses_during_deferral_ignored() {
+    kp::Timing t = defaultTiming();
+    t.debounce = 5;
+    Harness h(t);
+    h.in.sw[0] = true;
+    h.rnd.push(rawForGap(GAP));
+    h.rnd.push(rawForGap(GAP));
+    h.runUntil(100);
+    h.in.btn[0] = true;   // confirmed 105
+    h.runUntil(110);
+    h.in.btn[0] = false;  // confirmed 115
+    const Ms e = 105 + GAP + HOLD;
+    h.runUntil(e - 5);
+    h.in.btn[0] = true;   // confirmed at e: deferred until e + REPEAT
+    for (Ms raw = e + 5; raw + 10 < e + REPEAT; raw += 20) {
+        h.runUntil(raw);
+        h.in.btn[0] = false;
+        h.runUntil(raw + 10);
+        h.in.btn[0] = true;  // another press confirmed inside the deferral
+    }
+    h.runUntil(e + REPEAT - 1);
+    h.in.btn[0] = false;
+    h.runUntil(2000);
+    TEST_ASSERT_EQUAL_size_t(8, h.sink.calls.size());
+    expectSequence(h.sink.calls, 4, Key::K1, e + REPEAT, GAP);
+}
+
+// FR-33: releasing the button while the start is deferred changes nothing.
+void test_release_during_deferral_still_sends_two_taps() {
+    Harness h;
+    const Ms e = firstSequence(h);
+    pressConfirmedAt(h, e);
+    h.runUntil(e + 1);
+    h.in.btn[0] = false;  // release confirmed at e + 26, inside the deferral
+    h.runUntil(2000);
+    TEST_ASSERT_EQUAL_size_t(8, h.sink.calls.size());
+    expectSequence(h.sink.calls, 4, Key::K1, e + REPEAT, GAP);
+}
+
+// FR-35: the mode read at the confirmed press is kept through the deferral.
+void test_switch_off_during_deferral_keeps_double() {
+    Harness h;
+    const Ms e = firstSequence(h);
+    pressConfirmedAt(h, e);
+    h.runUntil(e + 1);
+    h.in.sw[0] = false;  // switch OFF confirmed at e + 26, inside the deferral
+    h.runUntil(2000);    // button still held
+    TEST_ASSERT_EQUAL_size_t(8, h.sink.calls.size());
+    expectSequence(h.sink.calls, 4, Key::K1, e + REPEAT, GAP);
+}
+
+// FR-11: key 1's repeat gap never delays key 2.
+void test_other_key_not_deferred() {
+    Harness h;
+    h.in.sw[1] = true;
+    const Ms e = firstSequence(h);
+    pressConfirmedAt(h, e + 10, 1);
+    h.runUntil(2000);
+    std::vector<Call> k2 = h.sink.forKey(Key::K2);
+    TEST_ASSERT_EQUAL_size_t(4, k2.size());
+    expectSequence(k2, 0, Key::K2, e + 10, GAP);
+}
+
+// D19: single mode is not affected.
+void test_single_mode_not_deferred() {
+    Harness h;
+    const Ms e = firstSequence(h);
+    h.in.sw[0] = false;  // raw at 130, confirmed 155, during the sequence (FR-35)
+    pressConfirmedAt(h, e + 10);
+    h.runUntil(2000);
+    TEST_ASSERT_EQUAL_size_t(5, h.sink.calls.size());
+    expectCall(h.sink.calls[4], Op::Down, Key::K1, Mode::Single, e + 10);
+}
+
+// After a button held past the sequence (WaitRelease), the next press is still held to REPEAT.
+void test_press_after_wait_release_still_deferred() {
+    Harness h;
+    h.in.sw[0] = true;
+    h.rnd.push(rawForGap(GAP));
+    h.rnd.push(rawForGap(GAP));
+    h.runUntil(100);
+    h.in.btn[0] = true;  // confirmed 125, held past the end
+    const Ms e = 100 + DEB + GAP + HOLD;
+    h.runUntil(e - DEB + 1);
+    h.in.btn[0] = false;  // release confirmed at e + 1 (WaitRelease -> Idle)
+    pressConfirmedAt(h, e + 2 + DEB);  // raw press at e + 2, confirmed at e + 27
+    h.runUntil(2000);
+    TEST_ASSERT_EQUAL_size_t(8, h.sink.calls.size());
+    expectSequence(h.sink.calls, 4, Key::K1, e + REPEAT, GAP);
+}
+
 }  // namespace
 
 void run_double_tap_tests() {
@@ -225,4 +379,14 @@ void run_double_tap_tests() {
     RUN_TEST(test_switch_change_during_sequence_applies_next_press);
     RUN_TEST(test_switch_on_while_single_held);
     RUN_TEST(test_mode_sampled_at_confirmed_press_edge);
+    RUN_TEST(test_repeat_gap_matches_fr37);
+    RUN_TEST(test_press_on_tap2_up_tick_is_deferred);
+    RUN_TEST(test_press_inside_repeat_gap_is_deferred);
+    RUN_TEST(test_press_after_repeat_gap_starts_at_once);
+    RUN_TEST(test_presses_during_deferral_ignored);
+    RUN_TEST(test_release_during_deferral_still_sends_two_taps);
+    RUN_TEST(test_switch_off_during_deferral_keeps_double);
+    RUN_TEST(test_other_key_not_deferred);
+    RUN_TEST(test_single_mode_not_deferred);
+    RUN_TEST(test_press_after_wait_release_still_deferred);
 }

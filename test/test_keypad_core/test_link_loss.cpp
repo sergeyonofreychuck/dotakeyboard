@@ -1,4 +1,4 @@
-// Link-loss tests (NFR-08): FR-07, FR-36; data-model.md §2 "link lost", §5.
+// Link-loss tests (NFR-08): FR-07, FR-36, FR-37; data-model.md §2 "link lost", §5.
 #include <unity.h>
 
 #include "harness.h"
@@ -50,6 +50,34 @@ void checkLossDuringSequence(Ms lossAt, std::size_t callsBeforeLoss) {
 void test_loss_during_gap() { checkLossDuringSequence(175, 2); }
 void test_loss_during_tap1() { checkLossDuringSequence(140, 1); }
 void test_loss_during_tap2() { checkLossDuringSequence(125 + GAP + 15, 3); }
+
+// FR-36, FR-37: link lost while a sequence start is deferred: one releaseAll, no key-down
+// for that press; the held button must be released and pressed again.
+void test_loss_during_deferral() {
+    Harness h;
+    startSequence(h, 130);  // first sequence 125 .. 225, button held from raw 100
+    h.in.btn[0] = false;    // release confirmed 155
+    const Ms e = 125 + GAP + HOLD;
+    h.runUntil(e - DEB);
+    h.in.btn[0] = true;  // press confirmed at e: deferred until e + REPEAT
+    h.runUntil(e + 10);
+    h.link = LinkState::Waiting;
+    h.runUntil(1000);
+    TEST_ASSERT_EQUAL_size_t(5, h.sink.calls.size());
+    TEST_ASSERT_TRUE(h.sink.last().op == Op::ReleaseAll);
+    TEST_ASSERT_EQUAL_UINT32(e + 10, h.sink.last().t);
+    h.link = LinkState::Ready;
+    h.runUntil(1500);  // still held: nothing
+    TEST_ASSERT_EQUAL_size_t(5, h.sink.calls.size());
+    h.rnd.push(rawForGap(GAP));
+    h.in.btn[0] = false;
+    h.runUntil(1600);
+    h.in.btn[0] = true;
+    h.runUntil(1600 + DEB + 1);
+    TEST_ASSERT_EQUAL_size_t(6, h.sink.calls.size());
+    TEST_ASSERT_TRUE(h.sink.last().op == Op::Down);
+    TEST_ASSERT_EQUAL_UINT32(1600 + DEB, h.sink.last().t);
+}
 
 // FR-07 (mirrors AT-13): single key held, link lost, link back, still held: no key-down.
 void test_loss_with_single_key_held() {
@@ -114,6 +142,7 @@ void run_link_loss_tests() {
     RUN_TEST(test_loss_during_gap);
     RUN_TEST(test_loss_during_tap1);
     RUN_TEST(test_loss_during_tap2);
+    RUN_TEST(test_loss_during_deferral);
     RUN_TEST(test_loss_with_single_key_held);
     RUN_TEST(test_ready_to_pairing_is_loss);
     RUN_TEST(test_waiting_pairing_changes_are_not_loss);

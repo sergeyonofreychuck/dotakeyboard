@@ -51,19 +51,24 @@ monitor open. Full procedures and pass criteria: requirements §5. Order and gro
 | Group | Tests | Spec story |
 |---|---|---|
 | Pairing and single mode | AT-01 (Win), AT-02 (Linux), AT-04, AT-05, AT-14 | US1 |
-| Double tap and LEDs | AT-06, AT-07, AT-08, AT-09, AT-10, AT-11, AT-12 | US2 |
+| Double tap and LEDs | AT-06, AT-07, AT-08, AT-09, AT-10, AT-11, AT-12, AT-22 | US2 |
 | Link robustness | AT-03, AT-13, AT-15, AT-21, AT-17 | US3 |
 | Status LED and reset | AT-20, AT-16 | US4 |
 | Diagnostics | AT-19 (read the log from the runs above) | US5 |
 | Soak | AT-18 (8 h) | US3 |
 
 Key evidence:
-- **AT-06** (D18): binding, the serial log shows every gap in [50, 100] ms and every hold
-  25 ± 5 ms. On Linux the keytest statistics for key `1` show 50 intervals in [35, 115],
-  min < 65, max > 85, σ > 10, and holds 25 ± 15 ms (occasional outliers allowed, D15). On
+- **AT-06** (D18, D20): binding, the serial log shows every gap in [75, 100] ms and every hold
+  25 ± 5 ms. On Linux the keytest statistics for key `1` show 50 intervals in [60, 115],
+  min < 85, max > 90, σ > 5, and holds 25 ± 15 ms (occasional outliers allowed, D15). On
   Windows only the character count is checked on the host (KL1).
 - **AT-08** (D18): the second press counts only if the serial log shows it while the sequence
-  is still running (75–125 ms after the first confirmed press); that pair gives exactly `11`.
+  is still running (100–125 ms after the first confirmed press, D20); that pair gives exactly `11`.
+- **AT-22** (D19, Linux): count the characters after 20 s of fast presses and compare with the
+  log: characters = 2 × sequences (an even number). For each pair of consecutive key-1
+  sequences, the next `KEY 1 down … tap=1` line is ≥ 50 ms after the previous `KEY 1 up … tap=2`
+  line. If the count is odd while the log is even, the cause is outside the state machine
+  (research R13, remaining risk).
 - **AT-15 / AT-21**: the log shows `CONN … latency=0` once after connect and **no further
   `CONN` line** during idle periods. `cpu=240MHz` at boot.
 - **AT-16**: `GEST bonds_cleared` at about 3000 ms and fast blink. The old host fails to

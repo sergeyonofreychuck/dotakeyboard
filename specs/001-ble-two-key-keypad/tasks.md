@@ -11,7 +11,7 @@ description: "Task list for the BLE Two-Key Keypad firmware"
 [data-model.md](data-model.md), [contracts/](contracts/), [quickstart.md](quickstart.md),
 constitution v1.0.0
 
-**Tests**: REQUIRED. NFR-08 requires Unity tests for FR-08, FR-11, FR-20–FR-36, FR-41, FR-43 and
+**Tests**: REQUIRED. NFR-08 requires Unity tests for FR-08, FR-11, FR-20–FR-37, FR-41, FR-43 and
 FR-51–FR-52, and Constitution Principle II requires a test that fails before each core
 behaviour is implemented. Test tasks come before their implementation tasks in every phase.
 
@@ -553,3 +553,51 @@ if it is not on `PATH`.
 - [ ] T073 [US2] MANUAL: flash the T068 build and run AT-06 per AT-06, SC-003, NFR-02, D15, D18. **Linux** (full): 50 presses ≥ 1 s apart; binding: every device-log gap in [50, 100] ms and every hold 25 ± 5 ms; host guidance: intervals in [35, 115], min < 65, max > 85, σ > 10, holds 25 ± 15 ms. **Windows 11** (KL1): exactly 100 × `1` and the binding device-log checks only. Replace the AT-06 row in `acceptance-results.md` and save the logs under `logs/` (e.g. `at06-linux-d18.log`, `at06-windows-d18.log`).
 - [ ] T074 [US2] MANUAL: run AT-08 on Linux and on Windows 11 per AT-08, FR-34, D18 (KL1 does not affect it: it checks the character count and the device log): press `BTN_1` twice quickly until the serial log shows the second press confirmed while the sequence is running (before tap 2's key-up, 75–125 ms after the first confirmed press); that pair gives exactly `11`. Record the log excerpt in the AT-08 row of `acceptance-results.md`.
 - [ ] T075 [US3] MANUAL: run AT-15 per AT-15, SC-004, NFR-04, D18 (supersedes T064): 10 presses each after ≥ 30 s idle. **Linux**: exactly `11` each, host intervals in [35, 115] ms, device gaps in [50, 100] ms, no `CONN` line during idle, latency 0. **Windows 11**: the same except the host intervals (KL1). Update the AT-15 row in `acceptance-results.md` and save the logs under `logs/`.
+
+---
+
+## Phase 11: Convergence D19
+
+**Purpose**: Apply requirements v1.8 decision D19: new FR-37, at least `DOUBLE_REPEAT_GAP_MS`
+= 50 ms key-up between two double taps of the same button (tap 2 key-up → next tap 1
+key-down); an earlier press is deferred, not dropped. FR-34 and FR-36 cover the deferred
+state; NFR-01 exception for a deferred tap 1; new AT-22. Design: plan.md "Amendment D19:
+design impact", data-model §2, research R13.
+
+**Order**: T076 (tests; they do not compile until T077), T077 (plumbing; the new tests compile
+and fail), T078 (state machine; all tests pass). T079 and T080 can run in parallel at any
+time. T081 after T076–T080. MANUAL T082 after T081, on the T078 build.
+
+- [X] T076 [US2] Write the FR-37 tests first per FR-11, FR-33–FR-37, NFR-08, D19, Constitution II:
+  - `test/test_keypad_core/harness.h`: set `t.repeatGap = cfg::DOUBLE_REPEAT_GAP_MS` in `defaultTiming()`, and add `constexpr Ms REPEAT = cfg::DOUBLE_REPEAT_GAP_MS;`.
+  - `test/test_keypad_core/test_double_tap.cpp`, new tests registered in `run_double_tap_tests()` (default sequence t … t + 100, so tap 2's key-up is at E = t + GAP + HOLD): (1) `test_repeat_gap_matches_fr37`: `cfg::DOUBLE_REPEAT_GAP_MS == 50`; (2) `test_press_on_tap2_up_tick_is_deferred`: the next press confirmed on tick E gives its tap 1 key-down at exactly E + REPEAT and a full sequence from there; (3) `test_press_inside_repeat_gap_is_deferred`: confirmed at E + 20 → tap 1 at E + REPEAT; (4) `test_press_after_repeat_gap_starts_at_once`: confirmed at E + REPEAT + 10 → tap 1 on that tick; (5) `test_presses_during_deferral_ignored`: two more press/release pairs while deferred → exactly 8 calls in total (two sequences); (6) `test_release_during_deferral_still_sends_two_taps` (FR-33); (7) `test_switch_off_during_deferral_keeps_double` (FR-35: the deferred sequence is `Mode::Double`, and no single-mode key-down follows); (8) `test_other_key_not_deferred` (FR-11: key 2 in double mode, pressed within key 1's repeat gap, starts at once); (9) `test_single_mode_not_deferred` (switch 1 OFF after a double tap, a single press within 50 ms of E is sent at once); (10) `test_press_after_wait_release_still_deferred`: button held past E (WaitRelease), released and pressed again so the press is confirmed before E + REPEAT → tap 1 at E + REPEAT.
+  - `test/test_keypad_core/test_link_loss.cpp`: `test_loss_during_deferral`: link lost while deferred → exactly one `releaseAll` and no further key-down for that press; the button must be released and pressed again (FR-36, FR-37). Done 2026-12-04: 11 new tests (10 double-tap, 1 link loss). The "presses during deferral" test uses a 5 ms debounce, because with 25 ms a release and a new press take ≥ 50 ms and cannot land inside the deferral.
+- [X] T077 [US2] Plumbing per FR-37, NFR-07, contracts/config.md and contracts/core-interfaces.md: in `include/config.h` add `constexpr uint32_t DOUBLE_REPEAT_GAP_MS = 50;  // FR-37, D19 tap 2 key-up to next tap 1 key-down` after `DOUBLE_GAP_MAX_MS`; in `lib/keypad_core/keypad.h` add `repeatGap` to `kp::Timing` after `gapMax` (comment FR-37); pass it to both `KeyChannel`s in `lib/keypad_core/keypad.cpp` (new constructor parameter `Ms repeatGap`, stored, not yet used); add `cfg::DOUBLE_REPEAT_GAP_MS,  // FR-37` to the `kp::Timing` initializer in `src/main.cpp` in the same position. After this task the T076 tests compile and the deferral tests fail. Done 2026-12-04: the field was marked `[[maybe_unused]]` for the red run (`-Werror` rejects an unused private field), removed in T078. Red run: 7 deferral tests failed (e.g. "Expected 275 Was 225": tap 1 on the tick of the previous tap 2 key-up, the reported bug), 50 passed.
+- [X] T078 [US2] Implement the `Deferred` state in `lib/keypad_core/key_channel.h` and `key_channel.cpp` per data-model §2, FR-34–FR-37, D19: fields `lastUp_` and `hasLastUp_`; the `Tap2Down` exit sets them; a double-mode press in `Idle` with `hasLastUp_ && now − lastUp_ < repeatGap_` goes to `Deferred` and emits nothing; `poll()` in `Deferred` starts the sequence (factor the existing start code into one private `startSequence(now)`: `keyDown`, `t0_ = now`, `gapMs_ = draw()`, `Tap1Down`) on the first tick with `now − lastUp_ ≥ repeatGap_`; `inSequence()` includes `Deferred`; `cancel()` handles it like the other sequence states; in `Idle`, `WaitRelease` and `SingleHeld`, `poll()` clears `hasLastUp_` once the gap has passed (wrap safety). Comments carry FR-37 and D19. All tests pass with `pio test -e native`. Done 2026-12-04: 57 of 57 tests pass.
+- [X] T079 [P] [US2] Update `README.md` per FR-37, D19: in the double-tap description add that two double taps of the same button are at least 50 ms apart (an early press waits, it is not lost) and why (some programs merge a release and press that arrive together); add `DOUBLE_REPEAT_GAP_MS` | 50 to the configuration table.
+- [X] T080 [P] Update `specs/001-ble-two-key-keypad/acceptance-results.md` per D19: add an AT-22 row (FR-37, FR-34, FR-30; Windows "—", Linux OPEN, "re-run in T082"), add T082 to the task list in the header, and add a D19 note under the D18 note.
+- [X] T081 Run the merge gates per Constitution workflow gate 4 (partial): `pio run -e esp32dev` with zero warnings in project code, `pio test -e native` all green, `tools/check.sh` (it checks that FR-37 is referenced in code). Record the results in acceptance-results.md "Other checks". Done 2026-12-04: build SUCCESS with 0 warnings, 57/57 tests, all static checks pass.
+- [ ] T082 [US2] MANUAL: flash the T078 build and run AT-22 on Linux per AT-22, FR-37, SC-011, D19 while capturing the serial log: press `BTN_1` as fast as possible for 20 s with switch 1 ON; count the characters. Pass: characters even and = 2 × sequences in the log; every tap 2 key-up → next tap 1 key-down of key 1 ≥ 50 ms; every gap in [50, 100] and every hold 25 ± 5 ms. Save the log under `logs/` (e.g. `at22-linux-d19.log`) and fill the AT-22 row. If the host count is odd while the log is even, record it and follow research R13 "Remaining risk".
+
+---
+
+## Phase 12: Convergence D20
+
+**Purpose**: Apply requirements v1.9 decision D20: FR-32 gap narrowed from [50, 100] to
+[75, 100] ms (tap hold 25 ms unchanged), so the key is up for at least 50 ms between the two
+taps; NFR-02 host window [60, 115] ms; AT-06 guidance min < 85, max > 90, σ > 5 ms (binding:
+gaps in [75, 100], holds 25 ± 5 ms); AT-08 sequence length 100–125 ms; AT-15 interval
+[60, 115]. Evidence: `logs/d20-linux-btn2-lost-tap.log`, research R8 "D20". Design: plan.md
+"Amendment D20: design impact". The MANUAL tasks T073–T075 and T082 run on the T084 build
+instead of the D18/D19 builds.
+
+**Order**: T083 (test fails), T084 (passes). T085–T087 in parallel at any time. T088 after
+T083–T087. MANUAL T089 after T088.
+
+- [X] T083 [US2] Update `test/test_keypad_core/test_gap_source.cpp` per FR-32, D20, Constitution II (contradicts): `test_gap_limits_match_fr32` asserts `cfg::DOUBLE_GAP_MIN_MS == 75` and `cfg::DOUBLE_GAP_MAX_MS == 100`; the `RANGE` comment becomes `// 26 for [75, 100] (D20)`, the limits-test comment `// FR-32, D20: the configured limits are [75, 100] ms.`, the header `(D18)` → `(D20)` for FR-32, and the χ² example "~52.7 for 25 dof". Fails until T084. Done 2026-12-04: red run 1 failed (`Expected 75 Was 50`), 56 passed.
+- [X] T084 [US2] In `include/config.h` set `DOUBLE_GAP_MIN_MS = 75` with the comment `FR-32, D20 key-down to key-down, inclusive` per FR-32, D20 and contracts/config.md; update the comment of the shared test gap in `test/test_keypad_core/harness.h` (`GAP = 75` is now the range minimum, D20). `static_assert(TAP_HOLD_MS < DOUBLE_GAP_MIN_MS)` holds. All tests pass with `pio test -e native`. Done 2026-12-04: 57 of 57 tests pass.
+- [X] T085 [P] [US5] Update `tools/keytest.html` per NFR-02, FR-61, D20 and contracts/keytest-tool.md: `GAP_MIN = 60, GAP_MAX = 115` with the comment "host window for the 75-100 ms gap (AT-06, NFR-02, D20)", and the lead text "[60, 115] ms".
+- [X] T086 [P] [US2] Update `README.md` per FR-32, NFR-02, D20: the overview ("random 75–100 ms pause"), the double-tap description (gap "from 75 to 100", key up for at least 50 ms between the taps), the host range (60–115 ms), the configuration table (`DOUBLE_GAP_MIN_MS`, `DOUBLE_GAP_MAX_MS` 75, 100), and the Windows limitation paragraph ("With the 75–100 ms gap").
+- [X] T087 [P] Update `specs/001-ble-two-key-keypad/acceptance-results.md` per D20: add a D20 note under the D19 note (gap [75, 100]; AT-06, AT-08, AT-15 and AT-22 results recorded before D20 do not count; the evidence log), mark AT-06, AT-08 and AT-15 "re-run, D20" and point them and AT-22 to the T084 build.
+- [X] T088 Run the merge gates per Constitution workflow gate 4 (partial): `pio run -e esp32dev` with zero warnings in project code, `pio test -e native` all green, `tools/check.sh`; confirm no `[50, 100]`, `50–100`, `[35, 115]` or `35–115` remains in `include/`, `lib/`, `test/`, `tools/` or `README.md` outside historical notes. Record the results in acceptance-results.md "Other checks". Done 2026-12-04: build SUCCESS with 0 warnings, 57/57 tests, all static checks pass, no stale values.
+- [ ] T089 [US2] MANUAL: flash the T084 build and repeat the D20 experiment on Linux per FR-32, NFR-02, D20 while capturing the serial log: press `BTN_2` (switch 2 ON) at a normal pace, about 1 s apart, for at least 5 minutes, and note any double tap that gives one character. Pass: no lost tap; every logged gap in [75, 100] ms and every hold 25 ± 5 ms. Save the log under `logs/` (e.g. `d20-linux-btn2-check.log`). Then continue with T073–T075 and T082 on this build. **Result 2026-12-04: FAIL.** A tap was lost again on Linux in a complete, on-time sequence with a 70 ms key-up ([log](logs/d20-linux-btn2-check.log), 105 sequences, all complete), so D20 did not fix it. Kept open; investigation paused in [OI-001](../../open-issues/OI-001-lost-tap-in-double-tap-on-linux.md).

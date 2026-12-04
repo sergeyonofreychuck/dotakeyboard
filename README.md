@@ -2,7 +2,7 @@
 
 A two-key Bluetooth Low Energy keyboard built on an ESP32. Button 1 types `1`, button 2 types `2`.
 Each button has a toggle switch that turns on **double-tap mode**: one press sends two taps of the
-key, with a random 50–100 ms pause between them.
+key, with a random 75–100 ms pause between them.
 
 The device pairs with Windows 10/11 and Linux as a standard BLE keyboard, with no drivers. It is
 powered over USB-C and runs at full speed all the time: no sleep and no power saving of any kind.
@@ -15,11 +15,16 @@ powered over USB-C and runs at full speed all the time: no sleep and no power sa
   you release, and the host's own autorepeat applies while you hold it.
 - **Double-tap mode** (switch ON): pressing the button sends tap 1, a random pause, then tap 2,
   without waiting for you to release it.
-  - Each tap holds the key for 25 ms, so the key is up for at least 25 ms between the two taps.
+  - Each tap holds the key for 25 ms, and the key is up for at least 50 ms between the two taps.
   - The time from tap 1's key-down to tap 2's key-down is a random whole number of milliseconds
-    from 50 to 100, drawn from the ESP32 hardware random number generator for every press.
+    from 75 to 100, drawn from the ESP32 hardware random number generator for every press.
   - Holding the button does not repeat. Pressing the same button again while its two taps are still
     running is ignored.
+  - Two double taps of the same button are always at least 50 ms apart: from tap 2's key-up to the
+    next tap 1's key-down. If you press again sooner, the press isn't lost; its double tap starts
+    as soon as the 50 ms have passed. Without this, a key-up and the next key-down could reach the
+    computer together, and some programs (games that read the keyboard once per frame, or that
+    treat a quick release and press as autorepeat) would merge two taps into one.
 - **Mode LEDs**: one LED per key, lit while that key's switch is in double-tap mode. They work
   whether or not a computer is connected.
 - **Bluetooth status LED**:
@@ -214,7 +219,7 @@ deviation of the double-tap intervals. Autorepeat events are marked and left out
 statistics.
 
 What the computer measures includes Bluetooth delays, so expect double-tap intervals of roughly
-35–115 ms there (on Linux; on Windows see [Limitations](#limitations)). The serial log gives the device's own timings, which stay within ±5 ms of the
+60–115 ms there (on Linux; on Windows see [Limitations](#limitations)). The serial log gives the device's own timings, which stay within ±5 ms of the
 targets.
 
 ## Configuration
@@ -227,7 +232,8 @@ again; nothing can be changed while the device is running.
 | `PIN_*` | see [Wiring](#wiring) | GPIO for each button, switch and LED |
 | `DEBOUNCE_MS` | 25 | An input must be stable this long before a change counts |
 | `TAP_HOLD_MS` | 25 | How long each tap of a double tap holds the key |
-| `DOUBLE_GAP_MIN_MS`, `DOUBLE_GAP_MAX_MS` | 50, 100 | Range of the random time from tap 1 to tap 2 (key-down to key-down) |
+| `DOUBLE_GAP_MIN_MS`, `DOUBLE_GAP_MAX_MS` | 75, 100 | Range of the random time from tap 1 to tap 2 (key-down to key-down) |
+| `DOUBLE_REPEAT_GAP_MS` | 50 | Minimum time the key stays up between two double taps of the same button |
 | `PAIRING_RESET_HOLD_MS` | 3000 | How long both buttons must be held at startup to erase pairings |
 | `STATUS_FAST_HALF_MS`, `STATUS_SLOW_HALF_MS` | 125, 500 | Status LED blink timing |
 | `DEVICE_NAME`, `MANUFACTURER` | `DotaKeypad`, `DIY` | Bluetooth name (at most 29 characters) and manufacturer |
@@ -249,6 +255,7 @@ test/test_keypad_core/        Unity unit tests for lib/keypad_core (pio test -e 
 tools/keytest.html            timing test page
 tools/check.sh                static checks
 specs/001-ble-two-key-keypad/ specification, design notes, test results and logs
+open-issues/                  known problems not solved yet, with evidence and next steps
 requirements.md               full requirements (FR-*, NFR-*, AT-*)
 ```
 
@@ -267,12 +274,15 @@ path and transmits at +6 dBm instead of +9 dBm. Each change is a patch in
   characters.
 - On Windows, the first key report after about 2 seconds of inactivity can arrive at the computer
   about 70 ms late. In double-tap mode, tap 1's down and up then reach the computer together, and
-  the interval measured on the computer is shorter than the one the device sent. With the 50–100 ms
+  the interval measured on the computer is shorter than the one the device sent. With the 75–100 ms
   gap, tap 1 then arrives at about the same time as tap 2: both characters still arrive, in order,
   but the timing seen on Windows isn't meaningful, and a program that checks key state once per
   frame may see a single press. The device's own timing is correct and Linux doesn't show this, so
   the delay is on the Windows side; the cause isn't known yet. Linux is the primary host for now
   (known limitation KL1 in [requirements.md](requirements.md)).
+- Open issues: see [open-issues/](open-issues/). In particular, in double-tap mode on Linux one tap
+  is occasionally lost (about 1 in 50–100 presses), although the device sends both taps on time
+  ([OI-001](open-issues/OI-001-lost-tap-in-double-tap-on-linux.md)).
 - Testing status: see
   [specs/001-ble-two-key-keypad/acceptance-results.md](specs/001-ble-two-key-keypad/acceptance-results.md).
   Some acceptance tests (range, the 8-hour soak and most of the Linux round) haven't been run yet.

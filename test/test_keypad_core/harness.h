@@ -13,6 +13,7 @@ inline kp::Timing defaultTiming() {
     t.tapHold = cfg::TAP_HOLD_MS;
     t.gapMin = cfg::DOUBLE_GAP_MIN_MS;
     t.gapMax = cfg::DOUBLE_GAP_MAX_MS;
+    t.repeatGap = cfg::DOUBLE_REPEAT_GAP_MS;  // FR-37
     t.pairingResetHold = cfg::PAIRING_RESET_HOLD_MS;
     t.fastHalfPeriod = cfg::STATUS_FAST_HALF_MS;
     t.slowHalfPeriod = cfg::STATUS_SLOW_HALF_MS;
@@ -25,8 +26,9 @@ inline uint32_t rawForGap(Ms gapMs) { return gapMs - cfg::DOUBLE_GAP_MIN_MS; }
 
 constexpr Ms DEB = cfg::DEBOUNCE_MS;
 constexpr Ms HOLD = cfg::TAP_HOLD_MS;
-// Default gap for sequence tests; must lie in [DOUBLE_GAP_MIN_MS, DOUBLE_GAP_MAX_MS] (FR-32, D18).
-// With HOLD = 25 a default sequence lasts t .. t + 100.
+constexpr Ms REPEAT = cfg::DOUBLE_REPEAT_GAP_MS;  // FR-37, D19
+// Default gap for sequence tests; must lie in [DOUBLE_GAP_MIN_MS, DOUBLE_GAP_MAX_MS] (FR-32, D20:
+// 75 is the range minimum). With HOLD = 25 a default sequence lasts t .. t + 100.
 constexpr Ms GAP = 75;
 static_assert(GAP >= cfg::DOUBLE_GAP_MIN_MS && GAP <= cfg::DOUBLE_GAP_MAX_MS, "FR-32: test gap out of range");
 

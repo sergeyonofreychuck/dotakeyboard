@@ -1,4 +1,4 @@
-// Gap draw tests (NFR-08): FR-32 uniform integer in [DOUBLE_GAP_MIN_MS, DOUBLE_GAP_MAX_MS] (D18);
+// Gap draw tests (NFR-08): FR-32 uniform integer in [DOUBLE_GAP_MIN_MS, DOUBLE_GAP_MAX_MS] (D20);
 // FR-31 tap hold value (D18).
 #include <unity.h>
 
@@ -19,15 +19,15 @@ namespace {
 
 constexpr Ms MIN = cfg::DOUBLE_GAP_MIN_MS;
 constexpr Ms MAX = cfg::DOUBLE_GAP_MAX_MS;
-constexpr uint64_t RANGE = MAX - MIN + 1;  // 51 for [50, 100] (D18)
+constexpr uint64_t RANGE = MAX - MIN + 1;  // 26 for [75, 100] (D20)
 // A raw value inside the range, so it maps without wrapping.
 constexpr uint32_t MID = static_cast<uint32_t>(RANGE / 2);
 // First rejected raw value: 2^32 - (2^32 mod range), computed in 64 bits.
 constexpr uint64_t LIMIT = (uint64_t{1} << 32) - ((uint64_t{1} << 32) % RANGE);
 
-// FR-32, D18: the configured limits are [50, 100] ms.
+// FR-32, D20: the configured limits are [75, 100] ms.
 void test_gap_limits_match_fr32() {
-    TEST_ASSERT_EQUAL_UINT32(50, cfg::DOUBLE_GAP_MIN_MS);
+    TEST_ASSERT_EQUAL_UINT32(75, cfg::DOUBLE_GAP_MIN_MS);
     TEST_ASSERT_EQUAL_UINT32(100, cfg::DOUBLE_GAP_MAX_MS);
 }
 
@@ -58,7 +58,7 @@ void test_rejected_tail_redraws() {
 }
 
 // Upper p = 0.001 critical value of chi-square with `dof` degrees of freedom
-// (Wilson-Hilferty, z = 3.090; ~86.7 for 50 dof, ~209.3 for 150 dof).
+// (Wilson-Hilferty, z = 3.090; ~52.7 for 25 dof, ~86.7 for 50 dof).
 double chi2Critical001(double dof) {
     const double a = 2.0 / (9.0 * dof);
     const double c = 1.0 - a + 3.090 * std::sqrt(a);

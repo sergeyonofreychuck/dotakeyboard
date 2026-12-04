@@ -63,6 +63,7 @@ void setup() {
         cfg::TAP_HOLD_MS,          // FR-31
         cfg::DOUBLE_GAP_MIN_MS,    // FR-32
         cfg::DOUBLE_GAP_MAX_MS,    // FR-32
+        cfg::DOUBLE_REPEAT_GAP_MS,  // FR-37
         cfg::PAIRING_RESET_HOLD_MS,  // FR-08
         cfg::STATUS_FAST_HALF_MS,  // FR-43
         cfg::STATUS_SLOW_HALF_MS,  // FR-43

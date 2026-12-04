@@ -14,7 +14,11 @@ Bluetooth status LED, USB-powered with all power saving off)."
 100–250 ms; host window [85, 265] ms). Amended again 2026-12-04 to `requirements.md` v1.7
 (D18: double-tap gap narrowed to 50–100 ms; tap hold 25 ms; host window [35, 115] ms; AT-08
 reworded; known limitation KL1, Windows first-report delay after idle, with Linux the primary
-host for now).
+host for now). Amended again 2026-12-04 to `requirements.md` v1.8 (D19: at least 50 ms key-up
+between two double taps of the same button, FR-37; an early press is deferred, not dropped;
+AT-22). Amended again 2026-12-04 to `requirements.md` v1.9 (D20: double-tap gap narrowed to
+75–100 ms, so the key is up for at least 50 ms between the two taps; host window
+[60, 115] ms).
 
 > **Traceability note.** Requirement IDs below (`FR-*`, `NFR-*`, `AT-*`, `D*`) are the IDs of
 > `requirements.md` and MUST be kept unchanged in the plan, the tasks and code comments
@@ -62,7 +66,7 @@ OFF (AT-01, AT-02, AT-04, AT-05, AT-14).
 ### User Story 2 - Double-tap mode with human-like timing (Priority: P1)
 
 For each button, the user can flip its toggle switch ON. While it is ON, one press of that
-button sends two taps of its key, with a random gap of 50–100 ms between them, so the result
+button sends two taps of its key, with a random gap of 75–100 ms between them, so the result
 looks like a person double-tapping. A LED next to each switch shows whether that button is
 in double-tap mode. Holding the button longer, or releasing it early, changes nothing: one
 press always gives exactly two taps.
@@ -71,21 +75,21 @@ press always gives exactly two taps.
 an ordinary keyboard.
 
 **Independent Test**: With switch 1 ON, press button 1 fifty times and measure in the host
-timing tool (AT-06 to AT-12).
+timing tool (AT-06 to AT-12, AT-22).
 
 **Acceptance Scenarios**:
 
 1. **Given** switch 1 ON, **When** the user presses button 1 fifty times at least 1 s apart,
-   **Then** exactly 100 `1` appear; the keypad's log shows every gap in [50, 100] ms and every
-   hold 25 ± 5 ms; on Linux the tap-to-tap intervals measured on the host are in [35, 115] ms,
-   the minimum is under 65 ms, the maximum over 85 ms and the standard deviation over 10 ms,
-   and each tap is held 25 ± 15 ms, with occasional outliers allowed (AT-06, D15, D18). On
+   **Then** exactly 100 `1` appear; the keypad's log shows every gap in [75, 100] ms and every
+   hold 25 ± 5 ms; on Linux the tap-to-tap intervals measured on the host are in [60, 115] ms,
+   the minimum is under 85 ms, the maximum over 90 ms and the standard deviation over 5 ms,
+   and each tap is held 25 ± 15 ms, with occasional outliers allowed (AT-06, D15, D18, D20). On
    Windows only the character count is checked on the host (KL1).
 2. **Given** switch 1 ON, **When** the user holds button 1 for 3 s, **Then** exactly `11`
    appears, with no autorepeat (AT-07).
 3. **Given** switch 1 ON, **When** the user presses button 1 a second time while the double
    tap of the first press is still running (the log shows the second press before tap 2's
-   key-up; the double tap ends 75–125 ms after the first press is confirmed), **Then** exactly `11` appears
+   key-up; the double tap ends 100–125 ms after the first press is confirmed), **Then** exactly `11` appears
    for that pair of presses: the second press is ignored, not queued (AT-08).
 4. **Given** switch 2 OFF and switch 1 ON, **When** the user holds button 2 and presses
    button 1 while `2` is repeating, **Then** a pair of `1` appears among the `2`s and no key
@@ -94,11 +98,15 @@ timing tool (AT-06 to AT-12).
    ON, **Then** the repeat stops at once and mode LED 1 turns on (AT-10).
 6. **Given** switch 1 ON, **When** the user presses and holds button 1 and turns switch 1 OFF
    within 100 ms, keeping the button held for 2 s, **Then** exactly `11` appears, with no
-   autorepeat (AT-11). The switch may turn OFF after the 75–125 ms double tap has ended; the
+   autorepeat (AT-11). The switch may turn OFF after the 100–125 ms double tap has ended; the
    case of the switch turning OFF while it runs is covered by the unit tests (D18).
 7. **Given** the computer's Bluetooth is off, **When** the user toggles both switches several
    times and resets the keypad with each switch in each position, **Then** each mode LED
    follows its switch within 50 ms every time, and the keypad does not crash (AT-12).
+8. **Given** switch 1 ON and a Linux computer, **When** the user presses button 1 as fast as
+   possible, repeatedly, for 20 s, **Then** the number of `1` characters is even and equals
+   twice the number of double taps in the log, and in the log the key stays up for at least
+   50 ms between the end of one double tap and the start of the next (AT-22, FR-37).
 
 ---
 
@@ -125,7 +133,7 @@ Linux (AT-03, AT-13, AT-15, AT-17, AT-18, AT-21).
    and typing works normally (AT-13).
 3. **Given** switch 1 ON, **When** the keypad is left idle for 30 s and then button 1 is
    pressed once, repeated 10 times, **Then** each press gives exactly `11`, each interval is
-   in [35, 115] ms (guidance only on Windows, KL1), and the diagnostic log shows the link did
+   in [60, 115] ms (guidance only on Windows, KL1), and the diagnostic log shows the link did
    not slow down during the idle period (AT-15).
 4. **Given** the keypad 5 m from the host with one interior wall between them, **When** the
    user makes 100 presses in double-tap mode, **Then** exactly 200 characters appear and there
@@ -202,6 +210,17 @@ AT-19, AT-21), but it does not change what the end user experiences.
   change (FR-52).
 - **Same-button press during its own double-tap**: ignored, not queued (FR-34). The other
   button keeps working normally (FR-11).
+- **Short key-up between the two taps**: with a gap of 50–100 ms (D18) and a 25 ms hold, the
+  key was up for as little as 25 ms between the taps, and a Linux test lost one tap of a
+  normally paced double tap whose key-up was 30 ms, although the keypad sent all four events
+  on time. The gap is therefore at least 75 ms, so the key is up for at least 50 ms (D20).
+- **Same-button press less than 50 ms after its previous double tap ended**: the press is
+  kept, and its double tap starts once the key has been up for 50 ms (FR-37). Without this,
+  a key-up and the next key-down of the same key can reach the computer together, and some
+  applications (those that read key state once per frame, or treat a release followed at
+  once by a press as autorepeat) merge two taps into one, so an odd number of characters
+  appears (D19). During the wait, further presses are ignored, releasing the button changes
+  nothing, the mode stays double-tap, and a link drop cancels the double tap.
 - **Switch turned ON while the key is held in single mode**: key-up is sent at once; that held
   press does not start a double tap (FR-21).
 - **Switch turned OFF during a double tap**: both taps still complete; the still-held button
@@ -279,16 +298,22 @@ AT-19, AT-21), but it does not change what the end user experiences.
   waiting for release.
 - **FR-31**: Each tap MUST be key down, held 25 ms (D18), then key up (build-time setting).
 - **FR-32**: The time from key-down of tap 1 to key-down of tap 2 MUST be a uniformly
-  distributed random whole number of milliseconds in [50, 100] inclusive (D18), newly drawn from
+  distributed random whole number of milliseconds in [75, 100] inclusive (D20), newly drawn from
   a hardware random source for every double tap. Both limits are build-time settings.
 - **FR-33**: Holding or releasing the button MUST NOT affect a running double tap; one press
   gives exactly two taps, with no repeat.
-- **FR-34**: A new press of the same button during its double tap MUST be ignored, not
-  queued. A press of the other button is processed normally.
+- **FR-34**: A new press of the same button during its double tap, or while its start is
+  deferred (FR-37), MUST be ignored, not queued. A press of the other button is processed
+  normally.
 - **FR-35**: If the switch turns OFF during a double tap, both taps MUST still be sent; a
   press that started in double-tap mode never produces a single-mode key-down.
-- **FR-36**: If the link drops during a double tap, it MUST be cancelled and all keys
-  released.
+- **FR-36**: If the link drops during a double tap, or while its start is deferred (FR-37),
+  it MUST be cancelled and all keys released.
+- **FR-37**: Between two double taps of the same button, the key MUST stay up for at least
+  50 ms (build-time setting), from tap 2's key-up to the next tap 1's key-down (D19). A press
+  confirmed earlier MUST NOT be dropped: its double tap starts as soon as the 50 ms have
+  passed, keeping the mode read at the press. The other button is never delayed, and single
+  mode is not affected.
 
 **Mode switches and LEDs**
 
@@ -331,11 +356,12 @@ AT-19, AT-21), but it does not change what the end user experiences.
 ### Non-Functional Requirements
 
 - **NFR-01 Responsiveness**: The keypad MUST hand each key report to its Bluetooth stack
-  within 5 ms of a confirmed press or release. End-to-end latency to the computer also
-  depends on the Bluetooth connection interval.
+  within 5 ms of a confirmed press or release; a tap 1 deferred by FR-37 within 5 ms of the
+  end of the deferral (D19). End-to-end latency to the computer also depends on the Bluetooth
+  connection interval.
 - **NFR-02 Timing accuracy**: On the keypad (log timestamps), tap hold and tap-to-tap
   interval MUST be within ±5 ms of target. On the host (timing page), double-tap
-  intervals SHOULD be in [35, 115] ms; occasional host-side outliers do not fail this
+  intervals SHOULD be in [60, 115] ms; occasional host-side outliers do not fail this
   requirement, because the purpose is a varying, not a constant, delay (requirements D15).
   On Windows the host-side window does not apply after an idle pause (KL1).
 - **NFR-03 Non-blocking**: Key handling MUST never wait or stall; inputs MUST be sampled at
@@ -351,7 +377,7 @@ AT-19, AT-21), but it does not change what the end user experiences.
   build-time settings in one configuration file.
 - **NFR-08 Testable logic**: Debounce, the single/double-tap behaviour, the double-tap timing
   and the LED logic MUST be testable on the development computer without the board, with
-  automated tests covering FR-08, FR-11, FR-20–FR-36, FR-41, FR-43 and FR-51–FR-52.
+  automated tests covering FR-08, FR-11, FR-20–FR-37, FR-41, FR-43 and FR-51–FR-52.
 - **NFR-09 Build quality**: The firmware build and the automated tests MUST pass, and project
   code MUST build with no warnings at a strict warning level.
 - **NFR-10 Reproducibility**: Every tool and library version MUST be pinned.
@@ -365,10 +391,12 @@ AT-19, AT-21), but it does not change what the end user experiences.
 ### Key Entities
 
 - **Key channel**: one per button. Holds its key (`1` or `2`), its mode (single or
-  double-tap, from its switch), and its state (idle, held in single mode, double tap running,
-  waiting for release after boot or after a double tap).
+  double-tap, from its switch), and its state (idle, held in single mode, double tap waiting
+  for the 50 ms minimum key-up (FR-37), double tap running, waiting for release after boot or
+  after a double tap).
 - **Double-tap sequence**: two taps of one key with a fixed hold (25 ms) and a random gap
-  (50–100 ms, key-down to key-down), drawn fresh for each press; can be cancelled only by a
+  (75–100 ms, key-down to key-down), drawn fresh for each press, so the key is up for at
+  least 50 ms between the taps (D20); can be cancelled only by a
   link loss.
 - **Mode switch / mode LED**: one pair per button; the LED reflects the confirmed switch
   position.
@@ -389,8 +417,8 @@ AT-19, AT-21), but it does not change what the end user experiences.
 - **SC-002**: In single mode, 100% of presses produce exactly one character: 20/20 per key
   in AT-04 and 100/100 quick taps in AT-14.
 - **SC-003**: In double-tap mode, 50 presses produce exactly 100 characters; on Linux the
-  measured intervals fall in [35, 115] ms (occasional outliers allowed, D15), with
-  min < 65 ms, max > 85 ms and standard deviation > 10 ms, so the gaps visibly vary like a
+  measured intervals fall in [60, 115] ms (occasional outliers allowed, D15), with
+  min < 85 ms, max > 90 ms and standard deviation > 5 ms, so the gaps visibly vary like a
   human's (AT-06). On Windows only the character count is measured on the host (KL1).
 - **SC-004**: After 30 s of idle, 10 out of 10 first presses produce exactly two characters,
   correctly timed in the keypad's log, and on Linux also on the host (AT-15, KL1).
@@ -405,8 +433,11 @@ AT-19, AT-21), but it does not change what the end user experiences.
   (AT-12, AT-20).
 - **SC-009**: In every disconnect scenario tested, zero keys remain stuck down after
   reconnecting (AT-13).
-- **SC-010**: Every acceptance test AT-01 to AT-21 passes on both Windows 11 and Linux,
+- **SC-010**: Every acceptance test AT-01 to AT-22 passes on both Windows 11 and Linux,
   unless the test names one OS; on Windows the host-side timing guidance is excepted (KL1).
+- **SC-011**: When button 1 is pressed as fast as possible in double-tap mode for 20 s, the
+  computer always receives an even number of characters, exactly two per double tap, and
+  never a merged pair (AT-22).
 
 ## Assumptions
 

@@ -55,3 +55,16 @@
   ID coverage re-checked mechanically against v1.7, including D18 and KL1. No clarification
   markers: the hold value and the Windows decision were settled with the user before the
   amendment.
+- Re-validated 2026-12-04 after the amendment to `requirements.md` v1.8 (D19): all items still
+  pass. New FR-37 (at least 50 ms key-up between two double taps of the same button; an early
+  press is deferred, not dropped), FR-34 / FR-36 extended to the deferred state, NFR-01
+  exception for a deferred tap 1, NFR-08 range FR-20–FR-37, new US2 scenario 8 / AT-22,
+  SC-010 range AT-01–AT-22, new SC-011, new edge case and key-channel state. ID coverage
+  re-checked mechanically against v1.8, including D19. No clarification markers: the 50 ms
+  value and deferral (rather than dropping) were chosen by the user.
+- Re-validated 2026-12-04 after the amendment to `requirements.md` v1.9 (D20): all items still
+  pass. FR-32 gap [75, 100] ms (key-up between the taps ≥ 50 ms), NFR-02 host window
+  [60, 115] ms, AT-06 / SC-003 guidance (min < 85, max > 90, σ > 5 ms; binding gap [75, 100]),
+  AT-08 / AT-11 sequence length 100–125 ms, AT-15 interval [60, 115], new edge case with the
+  log evidence. ID coverage re-checked against v1.9, including D20. No clarification markers:
+  the range was chosen by the user (option A).

@@ -67,7 +67,9 @@ struct Outputs {                            // levels to write: true = HIGH
 };
 
 struct Timing {                             // filled from config.h by the caller
-    Ms debounce, tapHold, gapMin, gapMax, pairingResetHold;
+    Ms debounce, tapHold, gapMin, gapMax;
+    Ms repeatGap;                           // FR-37: min key-up between two sequences
+    Ms pairingResetHold;
     Ms fastHalfPeriod, slowHalfPeriod;
     bool wakeOnRawPress;                    // research R9 outcome
 };
