@@ -58,8 +58,12 @@ monitor open. Full procedures and pass criteria: requirements §5. Order and gro
 | Soak | AT-18 (8 h) | US3 |
 
 Key evidence:
-- **AT-06**: the keytest statistics for key `1` show 50 intervals, all in [85, 265], min < 140,
-  max > 210, σ > 30. Holds are 40 ± 15 ms.
+- **AT-06** (D18): binding, the serial log shows every gap in [50, 100] ms and every hold
+  25 ± 5 ms. On Linux the keytest statistics for key `1` show 50 intervals in [35, 115],
+  min < 65, max > 85, σ > 10, and holds 25 ± 15 ms (occasional outliers allowed, D15). On
+  Windows only the character count is checked on the host (KL1).
+- **AT-08** (D18): the second press counts only if the serial log shows it while the sequence
+  is still running (75–125 ms after the first confirmed press); that pair gives exactly `11`.
 - **AT-15 / AT-21**: the log shows `CONN … latency=0` once after connect and **no further
   `CONN` line** during idle periods. `cpu=240MHz` at boot.
 - **AT-16**: `GEST bonds_cleared` at about 3000 ms and fast blink. The old host fails to

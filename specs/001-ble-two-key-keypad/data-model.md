@@ -68,7 +68,9 @@ it changes while in `SingleHeld`.
 - A press that started in double-tap mode produces exactly 2 key-downs and 2 key-ups, or is
   cancelled by link loss, and never produces a single-mode key-down (FR-33, FR-35).
 - The channel never emits two key-downs without a key-up between them, so no key is stuck.
-- `TAP_HOLD_MS < DOUBLE_GAP_MIN_MS` (static_assert), so taps never overlap.
+- `TAP_HOLD_MS < DOUBLE_GAP_MIN_MS` (static_assert), so taps never overlap. With the D18
+  values (25 < 50) the key is up for at least 25 ms between the taps, and a sequence lasts
+  75–125 ms from the confirmed press.
 
 ## 3. Gap draw (`GapSource`): FR-32
 

@@ -177,14 +177,27 @@ library block (P4 residue, notify retries) would stall input sampling and the se
 **Decision**:
 - The sequencer runs inside `keypad_core` against the injected `Clock`, ticked every 1 ms.
   The schedule is relative to the tick at which tap 1's key-down is emitted (t0):
-  tap 1 up at t0 + 40, tap 2 down at t0 + gap, tap 2 up at t0 + gap + 40. A deadline fires on
+  tap 1 up at t0 + hold, tap 2 down at t0 + gap, tap 2 up at t0 + gap + hold, where hold is
+  `TAP_HOLD_MS` = 25 ms (D18; 40 ms before). A deadline fires on
   the first tick with `now − t0 ≥ offset` (wrap-safe unsigned arithmetic). Worst-case
   firmware error is 1 tick + task jitter, well under ±5 ms (NFR-02).
-- Gap: uniform integer in [100, 250] (D17; was [200, 400]) using **rejection sampling** over
-  the 32-bit `Random` (reject values ≥ 2³² − (2³² mod 151)), so there is no modulo bias (FR-32). On the device,
+- Gap: uniform integer in [50, 100] (D18; [100, 250] under D17, [200, 400] before) using
+  **rejection sampling** over the 32-bit `Random` (reject values ≥ 2³² − (2³² mod 51); for 51
+  values that rejects only 2³² − 1), so there is no modulo bias (FR-32). On the device,
   `Random` wraps `esp_random()`. The hardware RNG is fed by RF noise while BLE is on.
-- The host-side window [85, 265] ms absorbs ±7.5 ms connection-interval quantisation on each
-  key-down.
+- The host-side window [35, 115] ms absorbs ±7.5 ms connection-interval quantisation on each
+  key-down (±15 ms margin, kept from D17).
+
+**D18 tap hold (2026-12-04)**: with the 50 ms minimum gap, the 40 ms hold would leave the key
+up for only 10 ms between the taps. That is less than two 7.5 ms connection intervals, and an
+application that samples key state once per frame (~16.7 ms at 60 fps) could miss the release
+and see one press.
+- *Decision*: `TAP_HOLD_MS` = 25 ms (user choice). The key is down for 25 ms and up for at
+  least 25 ms, each over three connection intervals, so tap 1's key-up and tap 2's key-down
+  always go out in different connection events.
+- *Alternatives*: keep 40 ms (10 ms up, rejected for the frame-sampling risk); 20 ms (30 ms
+  up, but a few applications ignore very short presses).
+- The host hold guidance follows: 25 ± 15 ms (AT-06).
 
 ## R9. Windows "first report after idle" behaviour
 
@@ -214,6 +227,15 @@ holds normal, so the delay is on the Windows side, not in the board. Not yet che
 Bluetooth adapter's power settings, or another Bluetooth adapter on the Windows PC.
 Possible firmware lever: `WAKE_ON_RAW_PRESS` (T032, `wakeLink()`), but it gains only the 25 ms
 debounce time, less than the observed delay. Periodic keep-alive reports are forbidden (NFR-04).
+
+**D18 consequence (2026-12-04)**: with the [50, 100] ms gap, a tap 1 delayed by ~62–77 ms
+reaches the Windows host at about the same time as tap 2. The board sends the four reports in
+order on one characteristic, so the host still receives down, up, down, up in order, and the
+character count is unaffected; the host-side intervals and holds are not meaningful.
+**Decision**: accepted as known limitation KL1 (requirements §8.3) while the keypad is used on
+Linux. On Windows, AT-06 and AT-15 check the character count and the device log only. No
+firmware change: the levers above stay rejected or insufficient. Revisit if Windows becomes a
+primary host (adapter power settings, another adapter).
 
 ## R10. Native unit tests on macOS
 

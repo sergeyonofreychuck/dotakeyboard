@@ -4,13 +4,15 @@
 
 **Input**: Feature specification from `specs/001-ble-two-key-keypad/spec.md`, product source
 `requirements.md` v1.4, constitution v1.0.0. Amended 2026-12-04 to `requirements.md` v1.6
-(D17: double-tap gap 100–250 ms), constitution v1.0.1.
+(D17: double-tap gap 100–250 ms), constitution v1.0.1. Amended again 2026-12-04 to
+`requirements.md` v1.7 (D18: gap 50–100 ms, tap hold 25 ms, known limitation KL1); see
+[Amendment D18](#amendment-d18-design-impact).
 
 ## Summary
 
 Firmware for an ESP32 (ESP-WROOM-32) two-key BLE HID keyboard. The keys type `1` and `2`.
 Each key has a switchable double-tap mode: one press sends two taps with a uniformly random
-100–250 ms key-down-to-key-down gap (D17). There are mode LEDs and a Bluetooth status LED, and the
+50–100 ms key-down-to-key-down gap and a 25 ms tap hold (D18). There are mode LEDs and a Bluetooth status LED, and the
 device is USB-powered with every power-saving feature off.
 
 Technical approach:
@@ -61,7 +63,7 @@ tests AT-01–AT-21 on Windows 11 and Linux with `tools/keytest.html` and the se
 **Project Type**: Embedded firmware (PlatformIO project) plus one static HTML test tool.
 
 **Performance Goals**: debounced edge → HID report handed to the stack ≤ 5 ms (NFR-01); tap
-hold and gap ±5 ms on the device, gap within [85, 265] ms on the host (NFR-02); input
+hold and gap ±5 ms on the device, gap within [35, 115] ms on the host (NFR-02; not on Windows after idle, KL1); input
 sampling every 1 ms (NFR-03, ≤ 2 ms required); LED reaction ≤ 50 ms (mode) and ≤ 100 ms
 (status).
 
@@ -77,6 +79,39 @@ No NEEDS CLARIFICATION items remain. Every open technical point is decided in
 [research.md](research.md), and the two empirical ones (R4 hybrid build, R9 Windows priming)
 have a defined spike step and a default branch.
 
+## Amendment D18: design impact
+
+`requirements.md` v1.7 (D18, 2026-12-04) narrows the double-tap gap (FR-32) from [100, 250] to
+**[50, 100] ms** and shortens the tap hold (FR-31) from 40 to **25 ms**, so the key is up for at
+least 25 ms between the taps. The decision record is research R8; the Windows behaviour that
+becomes known limitation KL1 is research R9.
+
+- **No design change.** The `KeyChannel` state machine (data-model §2), `GapSource` (§3) and
+  the core interfaces already use `TAP_HOLD_MS`, `DOUBLE_GAP_MIN_MS` and `DOUBLE_GAP_MAX_MS`
+  by name. The `static_assert(TAP_HOLD_MS < DOUBLE_GAP_MIN_MS)` still holds (25 < 50). A
+  sequence now lasts 75–125 ms from the confirmed press (gap + hold).
+- **Constants**: `include/config.h` → `TAP_HOLD_MS = 25`, `DOUBLE_GAP_MIN_MS = 50`,
+  `DOUBLE_GAP_MAX_MS = 100`, commented `FR-31, D18` / `FR-32, D18`
+  ([config contract](contracts/config.md)).
+- **Unit tests** (Constitution II: they must fail first, then pass):
+  - `test_gap_source.cpp`: `test_gap_limits_match_fr32` expects 50 / 100; add a check that
+    `cfg::TAP_HOLD_MS == 25` (FR-31). The χ² cutoff is already derived from `RANGE` (51 bins,
+    50 degrees of freedom, cutoff ≈ 86.7).
+  - `harness.h`: the shared test gap `GAP = 200` fails its own range `static_assert`; use
+    `GAP = 75`. The `HOLD` constant follows `cfg::TAP_HOLD_MS`.
+  - `test_double_tap.cpp` and `test_link_loss.cpp`: re-derive every literal time against a
+    sequence of t … t + 100 (gap 75, hold 25), keeping each test's intent. The literals that
+    now fall outside the sequence: the second press at t + 150 and the second sequence's gap
+    250 (use `cfg::DOUBLE_GAP_MAX_MS`); the switch OFF at t + 100; the link loss "in Gap" at
+    250 ms (gap window is now [150, 200)); the `startSequence` comment (tap 1 125–150, tap 2
+    200–225).
+- **Host tool**: `tools/keytest.html` → `GAP_MIN = 35`, `GAP_MAX = 115`, `HOLD_TARGET = 25`
+  and the lead text ([keytest contract](contracts/keytest-tool.md)).
+- **README**: the 50–100 ms gap, the 25 ms hold and the constants table.
+- **Acceptance**: AT-06 (Linux, binding on the device log; Windows character count only),
+  AT-08 (reworded: the second press must land during the running sequence) and AT-15 are
+  re-run; earlier results do not count ([quickstart](quickstart.md) §4).
+
 ## Constitution Check
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
@@ -90,12 +125,18 @@ have a defined spike step and a default branch.
 | **V. Fail-safe key output** | Commands are dropped unless `isPaired()` (FR-06). `releaseAll` once on link loss, and channels go to `WaitRelease` (FR-07/36). Same-key presses during a sequence are ignored, and mode changes apply from the next press (FR-21/34/35). A button held at boot is ignored until released (FR-08). The core never generates repeats. The task watchdog is on, and `input` and `hid` feed it (R7). | ✅ | ✅ |
 | **VI. Single source of configuration, reproducible builds** | `include/config.h` holds every constant, with `static_assert` guards ([config contract](contracts/config.md)). The platform URL, NimBLE `@2.5.2`, the vendored library's upstream commit and Unity are pinned. `-Wall -Wextra -Werror` on `src/` and `keypad_core`. No runtime configuration. | ✅ | ✅ |
 | **VII. Observable by default** | All FR-60 lines are specified in the [serial-log contract](contracts/serial-log.md), produced without blocking; the `CONN` lines come from the P3 callback. `tools/keytest.html` follows the [keytest contract](contracts/keytest-tool.md). | ✅ | ✅ |
-| **Constraints: pins, toolchain, hosts** | Pin map and forbidden pins come from `config.h` and are checked by `static_assert`. pioarduino 55.03.313 verified by the spike build (55.03.39 replaced, research R3; requirements §7.1 / D16 and constitution v1.0.1 amended 2026-12-04). `upload_speed = 460800`, no hard-coded port. Hosts are Windows 11 and Linux. | ✅ | ✅ |
+| **Constraints: pins, toolchain, hosts** | Pin map and forbidden pins come from `config.h` and are checked by `static_assert`. pioarduino 55.03.313 verified by the spike build (55.03.39 replaced, research R3; requirements §7.1 / D16 and constitution v1.0.1 amended 2026-12-04). `upload_speed = 460800`, no hard-coded port. Hosts are Windows 11 and Linux; Linux is the primary host for now and the Windows first-report delay after idle is known limitation KL1 (D18). | ✅ | ✅ |
 | **Workflow gate 1: spike first** | Research "Spike plan" S1–S4 and S6a (with and without P1) run before any core or device code (tasks T006–T010). The modem-sleep sdkconfig check is a stop gate. Results go into research.md; the library decision goes into a "Spike outcome" section of this file. S5 and S6b follow later and can only narrow the R9 branch. | ✅ | ✅ |
 | **Workflow gates 4–6: merge and acceptance** | Quickstart §2 (`pio run`, `pio test`), §5 static checks, §4 AT groups on both OSes; Windows re-pair note in the [BLE contract](contracts/ble-hid-device.md). | ✅ | ✅ |
 
 **Result: PASS.** The one deviation from the literal wording of a requirement is recorded in
 Complexity Tracking.
+
+**Re-check for D18 (2026-12-04): PASS.** Only constant values, test fixtures, the host tool's
+thresholds and documents change. requirements.md was amended first (I); the core tests are
+updated before the constants (II); timing stays tick-driven with no blocking (III); KL1 adds
+no keep-alive or fake report (IV, NFR-04); all values stay in `include/config.h` (VI). No new
+Complexity Tracking entry.
 
 ### Implementation re-check (T056, 2026-12-03)
 
@@ -210,5 +251,7 @@ NFR-12/FR-05 checks sit in one reviewable file. `[env:native]` compiles only
   [contracts/](contracts/), [quickstart.md](quickstart.md). The post-design Constitution
   Check passes.
 - Phase 2 (tasks): complete, see [tasks.md](tasks.md).
+- Amendment D18 (2026-12-04): plan, research R8/R9, data model, contracts and quickstart
+  updated; tasks to be added by `/speckit-tasks` (or `/speckit-converge`).
 - Implementation: all code tasks done (T032 not needed after T030). Remaining: the MANUAL
   acceptance tasks T024, T034, T041, T042, T049, T051, T052, T057.
