@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Document version | 1.6 (D17 double-tap gap 100–250 ms) |
+| Document version | 1.7 (D18 double-tap gap 50–100 ms, tap hold 25 ms) |
 | Date | 2026-12-04 |
 | Target hardware | ESP32 dev board with ESP-WROOM-32 module, USB-C |
 | Target hosts (keyboard users) | Windows 10/11, Linux (BlueZ) |
@@ -19,7 +19,7 @@ Each requirement has an ID (FR-*, NFR-*, AT-*). Keep these IDs in the spec, the 
 The product is a two-key Bluetooth Low Energy keyboard.
 
 - Button 1 types the character `1`, button 2 types `2`.
-- Each button has its own toggle switch. When the switch is ON, the button works in **double-tap mode**: one physical press makes the keyboard send two taps of its key, with a random pause of 100–250 ms between them.
+- Each button has its own toggle switch. When the switch is ON, the button works in **double-tap mode**: one physical press makes the keyboard send two taps of its key, with a random pause of 50–100 ms between them.
 - Two LEDs show which buttons are in double-tap mode.
 - The keyboard pairs with Windows and Linux computers as a standard BLE HID keyboard, with no drivers.
 - The board is powered through its USB-C connector. There is no battery, so the firmware never trades responsiveness or link quality for lower power consumption (NFR-12).
@@ -96,8 +96,8 @@ All inputs use the internal pull-up and are **active LOW**. All outputs are **ac
 ### 3.4 Double-tap mode (switch ON)
 
 - **FR-30** In double-tap mode, a debounced **press edge** MUST start a double-tap sequence at once: tap 1, wait, tap 2. The sequence does not wait for the button to be released.
-- **FR-31** Each tap is key-down, then hold for `TAP_HOLD_MS` = 40 ms, then key-up. The value is set in `config.h`.
-- **FR-32** The interval from the key-down of tap 1 to the key-down of tap 2 MUST be a uniformly distributed random integer number of milliseconds in [`DOUBLE_GAP_MIN_MS`, `DOUBLE_GAP_MAX_MS`] = [100, 250], inclusive (D17). A new value is drawn for every sequence from the hardware random number generator (`esp_random()`). Both limits are set in `config.h`.
+- **FR-31** Each tap is key-down, then hold for `TAP_HOLD_MS` = 25 ms (D18), then key-up. The value is set in `config.h`.
+- **FR-32** The interval from the key-down of tap 1 to the key-down of tap 2 MUST be a uniformly distributed random integer number of milliseconds in [`DOUBLE_GAP_MIN_MS`, `DOUBLE_GAP_MAX_MS`] = [50, 100], inclusive (D18). A new value is drawn for every sequence from the hardware random number generator (`esp_random()`). Both limits are set in `config.h`.
 - **FR-33** Holding or releasing the button MUST NOT affect a running sequence. Double-tap mode has no repeat: one press gives exactly two taps.
 - **FR-34** A new press of the **same** button while its sequence is running MUST be ignored, not queued. A press of the other button is processed normally.
 - **FR-35** If the switch turns OFF while a sequence is running, the sequence MUST finish (both taps are sent). A press that started in double-tap mode never produces a single-mode key-down, even if the button is still held afterwards. The new mode applies from the next press.
@@ -144,7 +144,7 @@ All inputs use the internal pull-up and are **active LOW**. All outputs are **ac
 ## 4. Non-functional requirements
 
 - **NFR-01 Responsiveness.** The firmware MUST hand the HID report to the BLE stack within 5 ms of a debounced press or release edge. End-to-end latency also depends on the BLE connection interval.
-- **NFR-02 Timing accuracy.** On the device (firmware timestamps in the log), tap hold and tap-to-tap interval MUST be within ±5 ms of their target. On the host (`tools/keytest.html`), double-tap intervals SHOULD be in [85, 265] ms; the wider range allows for BLE connection-interval jitter. Occasional host-side outliers do not fail this requirement (D15).
+- **NFR-02 Timing accuracy.** On the device (firmware timestamps in the log), tap hold and tap-to-tap interval MUST be within ±5 ms of their target. On the host (`tools/keytest.html`), double-tap intervals SHOULD be in [35, 115] ms; the wider range allows for BLE connection-interval jitter. Occasional host-side outliers do not fail this requirement (D15). On Windows the host-side window does not apply after an idle pause (known limitation KL1, §8.3).
 - **NFR-03 Non-blocking design.** The input, debounce and sequencer path MUST NOT use `delay()` or busy waits. Use `millis()`-based state machines, FreeRTOS timers or tasks. Inputs MUST be sampled at least every 2 ms.
 - **NFR-04 No idle slowdown.** The BLE link MUST stay at the parameters of FR-09 no matter how long the keyboard is idle. HijelHID_BLEKeyboard's idle radio power saving (after 5 s without key events it requests slave latency 4 and an interval of at least 15 ms) MUST be disabled. The library has no public API or overridable define for this (see 7.3), so the plan MUST pick one of these, in this order:
   1. Use a fork of HijelHID_BLEKeyboard, pinned to a commit, where the idle power saving is removed (the idle timer never sends the idle parameter request). Keep the patch minimal and describe it in the plan.
@@ -179,16 +179,16 @@ Run every test on **Windows 11** and on **Linux**, unless a test names one OS. U
 | AT-03 | FR-04, NFR-06 | Power-cycle the board while the host is on. | Reconnects within 10 s. The first press after reconnect works. |
 | AT-04 | FR-20 | Switches OFF. Tap `BTN_1` 20 times, then `BTN_2` 20 times. | Exactly 20 × `1` and 20 × `2`. |
 | AT-05 | FR-20 | Switch 1 OFF. Hold `BTN_1` for 2 s, then release. | Host autorepeat `1111…` while held; it stops at release. |
-| AT-06 | FR-30–FR-32, NFR-02 | Switch 1 ON. Press `BTN_1` 50 times, at least 1 s apart. | Exactly 100 × `1`, and the intervals vary (not constant). Guidance (D15): in keytest, intervals in [85, 265] ms, min < 140 ms, max > 210 ms, standard deviation > 30 ms, hold durations 40 ± 15 ms; occasional outliers are allowed. Binding: the firmware log shows every gap in [100, 250] ms and every hold 40 ± 5 ms. |
+| AT-06 | FR-30–FR-32, NFR-02 | Switch 1 ON. Press `BTN_1` 50 times, at least 1 s apart. | Exactly 100 × `1`, and the intervals vary (not constant). Guidance (D15, D18): in keytest, intervals in [35, 115] ms, min < 65 ms, max > 85 ms, standard deviation > 10 ms, hold durations 25 ± 15 ms; occasional outliers are allowed. On Windows the host-side guidance does not apply (KL1). Binding: the firmware log shows every gap in [50, 100] ms and every hold 25 ± 5 ms. |
 | AT-07 | FR-33 | Switch 1 ON. Hold `BTN_1` for 3 s. | Exactly `11`, no autorepeat. |
-| AT-08 | FR-34 | Switch 1 ON. Press `BTN_1` twice within 150 ms. | Exactly `11`. |
+| AT-08 | FR-34 | Switch 1 ON. Press `BTN_1` twice in quick succession, so that the serial log shows the second press while the sequence is still running (the sequence ends 75–125 ms after the first press, D18; this may take several tries). | For that pair of presses, exactly `11`. |
 | AT-09 | FR-11 | Switch 2 OFF, switch 1 ON. Hold `BTN_2`, and while it repeats, press `BTN_1`. Release everything. | A pair of `1` appears among the `2`s. No key stays down after release. |
 | AT-10 | FR-21, FR-41 | Switch 1 OFF. Hold `BTN_1`; while it repeats, turn switch 1 ON. | Autorepeat stops at once. `LED_DOUBLE_1` turns on. |
 | AT-11 | FR-35 | Switch 1 ON. Press and hold `BTN_1`, turn switch 1 OFF within 100 ms, keep holding for 2 s. | Exactly `11`, no autorepeat. |
 | AT-12 | FR-40–FR-42, FR-06 | Host Bluetooth off. Toggle both switches several times. Reset the board with each switch in each position. | LEDs follow the switches within 50 ms in every case. No crash. |
 | AT-13 | FR-07, FR-36 | Switch 1 OFF. Hold `BTN_1`, turn host Bluetooth off, release, turn Bluetooth on, wait for reconnect. | No stuck key. Typing works normally. |
 | AT-14 | FR-51, FR-52 | Switches OFF. 100 quick taps on `BTN_1`. | Exactly 100 × `1`. |
-| AT-15 | NFR-04, FR-09 | Switch 1 ON. Leave the keyboard idle for 30 s, then press `BTN_1` once. Repeat 10 times. Watch the serial log. | Each press gives exactly `11`. Each interval in [85, 265] ms (NFR-02, D17). The log shows no connection parameter change during idle, and latency stays 0. |
+| AT-15 | NFR-04, FR-09 | Switch 1 ON. Leave the keyboard idle for 30 s, then press `BTN_1` once. Repeat 10 times. Watch the serial log. | Each press gives exactly `11`. Each interval in [35, 115] ms (NFR-02, D18; guidance on Windows, KL1). The log shows no connection parameter change during idle, and latency stays 0. |
 | AT-16 | FR-08, FR-43 | Hold both buttons while plugging in the board, for 3 s, then release. | `LED_STATUS` switches to the fast blink at 3 s. No `1` or `2` is typed. The previously paired host can no longer connect until it pairs again; after pairing the LED is steady on. |
 | AT-17 | FR-05 | Board 5 m from the host with one interior wall between them. 100 presses in double-tap mode. | Exactly 200 characters, no disconnects. |
 | AT-18 | NFR-05 | Keep connected for 8 h, run AT-04 and AT-06 at the start and the end. | No reset (uptime in the log). Both tests pass. |
@@ -295,7 +295,7 @@ tools/keytest.html        FR-61
 | D1 | Power from USB-C only. No battery. All power saving is off: full CPU speed, no sleep, no modem sleep, no idle link slowdown, maximum TX power (NFR-12). |
 | D2 | Single mode mirrors the physical button (press and release). Double-tap mode starts on press and ignores the release. |
 | D3 | A new press of the same button during its sequence is ignored, not queued. |
-| D4 | The double-tap interval is measured from key-down to key-down. Each tap is held for 40 ms. |
+| D4 | The double-tap interval is measured from key-down to key-down. Each tap is held for 40 ms (25 ms since D18). |
 | D5 | BLE TX power is set to the maximum, +9 dBm. |
 | D6 | Top-row digit keys, not keypad keys. |
 | D7 | Hosts: Windows and Linux. |
@@ -307,8 +307,15 @@ tools/keytest.html        FR-61
 | D13 | Pairing reset: both buttons held for 3 s at power-up clear all bonds and enter pairing mode. |
 | D14 | HijelHID_BLEKeyboard's idle power saving is removed, by a pinned fork or by the NimBLE fallback (NFR-04). The BLE link always requests 7.5 ms, latency 0 (FR-09). |
 | D16 | (2026-12-04) The pinned platform is pioarduino **55.03.313** (Arduino-ESP32 3.3.13, ESP-IDF 5.5.6), replacing 55.03.39. 55.03.39 pins SCons 4.8.1, which conflicts with PlatformIO Core 6.2.0 (SCons 4.11.1) during the `custom_sdkconfig` hybrid compile that removes Bluetooth modem sleep (NFR-12): the build fails with `ModuleNotFoundError: SCons.Tool.FortranCommon`. 55.03.313 pins SCons 4.11.1, is the newest Arduino 3.3 release and meets HijelHID's "Arduino Core ≥ 3.3.7". The 61.x line (Arduino 4.0 / ESP-IDF 6.1) is not used while HijelHID 0.6.0 does not support it. Evidence: plan research R3, spike S3. Constitution amended to v1.0.1 in the same change. |
-| D15 | (2026-12-03, after AT-06 on Windows) The purpose of the random double-tap gap is to avoid a constant delay, not to hit an exact distribution on the host. The device-side limits of NFR-02 stay binding: gap uniformly random in [`DOUBLE_GAP_MIN_MS`, `DOUBLE_GAP_MAX_MS`] (FR-32; [200, 400] ms when D15 was made, [100, 250] ms since D17) and hold 40 ms, within ±5 ms in the firmware log. The host-side numbers (the NFR-02 window, min/max/standard deviation, hold 40 ± 15 ms) are guidance: occasional outliers caused by the radio link or the host's input timestamps do not fail NFR-02 or AT-06, as long as every press gives exactly two characters and the intervals visibly vary. |
+| D15 | (2026-12-03, after AT-06 on Windows) The purpose of the random double-tap gap is to avoid a constant delay, not to hit an exact distribution on the host. The device-side limits of NFR-02 stay binding: gap uniformly random in [`DOUBLE_GAP_MIN_MS`, `DOUBLE_GAP_MAX_MS`] (FR-32; [200, 400] ms when D15 was made, [100, 250] ms since D17, [50, 100] ms since D18) and hold `TAP_HOLD_MS` (40 ms when D15 was made, 25 ms since D18), within ±5 ms in the firmware log. The host-side numbers (the NFR-02 window, min/max/standard deviation, hold `TAP_HOLD_MS` ± 15 ms) are guidance: occasional outliers caused by the radio link or the host's input timestamps do not fail NFR-02 or AT-06, as long as every press gives exactly two characters and the intervals visibly vary. |
 | D17 | (2026-12-04) The double-tap gap (FR-32) is narrowed from [200, 400] ms to **[100, 250] ms**, so a double tap comes faster. The tap hold stays 40 ms, so the key is up for at least 60 ms between the two taps, and `TAP_HOLD_MS < DOUBLE_GAP_MIN_MS` still holds. The host window of NFR-02 follows the same ±15 ms margin: [85, 265] ms. AT-06's guidance becomes min < 140 ms and max > 210 ms (the lower and upper quarter of the range, as before); the standard-deviation guidance (> 30 ms) stays, since a uniform gap over [100, 250] has a standard deviation of about 44 ms. AT-06 results recorded before D17 do not count and AT-06 is re-run. |
+| D18 | (2026-12-04) The double-tap gap (FR-32) is narrowed from [100, 250] ms to **[50, 100] ms**, so a double tap comes faster still. The tap hold (FR-31) is shortened from 40 ms to **25 ms** (superseding the 40 ms in D4), so the key is up for at least 25 ms between the two taps; with a 40 ms hold it would be up for only 10 ms, which a host or game that samples key state once per frame (~16.7 ms at 60 fps) can miss. `TAP_HOLD_MS < DOUBLE_GAP_MIN_MS` still holds. The host window of NFR-02 keeps the ±15 ms margin: [35, 115] ms. AT-06's guidance becomes min < 65 ms and max > 85 ms (the lower and upper quarter of the range, rounded outward as in D17) and hold 25 ± 15 ms; the standard-deviation guidance becomes > 10 ms, since a uniform gap over [50, 100] has a standard deviation of about 14.7 ms. AT-08 is reworded because a second press 150 ms after the first now falls after the sequence. Linux is the primary host for now; the Windows first-report delay after idle is accepted as known limitation KL1 (§8.3). AT-06 and AT-15 results recorded before D18 do not count and are re-run (AT-06 on Linux; the Windows run checks only the character count). |
+
+### 8.3 Known limitations
+
+| ID | Limitation |
+|---|---|
+| KL1 | (2026-12-04, D18) On Windows 11, after about 2 s without traffic, the first report of a press reaches the host 60–80 ms late: tap 1's key-down and key-up arrive together, so with the [50, 100] ms gap they arrive at about the same time as tap 2. The firmware log shows correct timing, and Linux is not affected (research R9), so the cause is on the Windows side. Every press still gives exactly two characters in order, but the host-side timing (NFR-02 window, AT-06 guidance, AT-15 interval) does not hold on Windows, and an application that samples key state once per frame may see a single press. Accepted while the keypad is used on Linux. |
 
 ### 8.2 Open questions (defaults apply until answered)
 

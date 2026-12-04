@@ -45,3 +45,13 @@
   here and made concrete in the plan.
 - Open question Q4 (range) is resolved by its documented default (5 m, one interior wall),
   so no clarification marker was needed.
+- Re-validated 2026-12-04 after the amendment to `requirements.md` v1.7 (D18): all items still
+  pass. FR-31 (hold 25 ms), FR-32 (gap [50, 100] ms), NFR-02 (host window [35, 115] ms),
+  AT-06 / SC-003 (min < 65, max > 85, standard deviation > 10 ms, hold 25 ± 15 ms; binding
+  device side gap [50, 100], hold 25 ± 5 ms), AT-08 (second press during the running double
+  tap), AT-15 / SC-004 and SC-010 updated. Known limitation KL1 (Windows first-report delay
+  after idle) is stated as an edge case and an assumption, and the Windows host-side timing
+  checks are excepted where they apply; the character-count checks stay binding on Windows.
+  ID coverage re-checked mechanically against v1.7, including D18 and KL1. No clarification
+  markers: the hold value and the Windows decision were settled with the user before the
+  amendment.
