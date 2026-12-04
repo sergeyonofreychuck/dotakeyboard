@@ -76,11 +76,16 @@ void test_no_key_events_until_pressed_again() {
     h.in.btn[1] = false;
     h.runUntil(6000);
     TEST_ASSERT_EQUAL_size_t(0, keyCalls(h.sink));
-    h.in.btn[1] = true;
+    h.in.btn[1] = true;  // confirmed 6025: one single tap (FR-20, D21)
     h.runUntil(6100);
-    TEST_ASSERT_EQUAL_size_t(1, keyCalls(h.sink));
-    TEST_ASSERT_TRUE(h.sink.last().op == Op::Down);
+    TEST_ASSERT_EQUAL_size_t(2, keyCalls(h.sink));
+    const Call& down = h.sink.calls[h.sink.calls.size() - 2];
+    TEST_ASSERT_TRUE(down.op == Op::Down);
+    TEST_ASSERT_TRUE(down.key == kp::Key::K2);
+    TEST_ASSERT_EQUAL_UINT32(6000 + DEB, down.t);
+    TEST_ASSERT_TRUE(h.sink.last().op == Op::Up);
     TEST_ASSERT_TRUE(h.sink.last().key == kp::Key::K2);
+    TEST_ASSERT_EQUAL_UINT32(6000 + DEB + HOLD, h.sink.last().t);
 }
 
 // FR-08, FR-43: fast blink from the firing tick even while the link is still Waiting; it

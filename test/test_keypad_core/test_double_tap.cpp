@@ -1,4 +1,5 @@
-// Double-tap tests (NFR-08): FR-21, FR-30..FR-35, FR-37, FR-11.
+// Double-tap tests (NFR-08): FR-21, FR-22, FR-30..FR-35, FR-37, FR-11; D21 (single taps
+// across mode changes).
 #include <unity.h>
 
 #include <vector>
@@ -113,7 +114,7 @@ void test_press_during_sequence_ignored_and_after_starts_new() {
     expectSequence(h.sink.calls, 4, Key::K1, t + 400, cfg::DOUBLE_GAP_MAX_MS);
 }
 
-// FR-11: button 2 in single mode during the button 1 sequence; no interference.
+// FR-11: button 2 in single mode (one tap, D21) during the button 1 sequence; no interference.
 void test_other_key_independent() {
     DoubleHarness h;
     const Ms t = 100 + DEB;
@@ -131,7 +132,7 @@ void test_other_key_independent() {
     expectSequence(k1, 0, Key::K1, t, GAP);
     TEST_ASSERT_EQUAL_size_t(2, k2.size());
     expectCall(k2[0], Op::Down, Key::K2, Mode::Single, 155);
-    expectCall(k2[1], Op::Up, Key::K2, Mode::Single, t + GAP);
+    expectCall(k2[1], Op::Up, Key::K2, Mode::Single, 155 + HOLD);  // FR-20: release ignored
 }
 
 // FR-35: a switch change during the sequence does not affect it; a button held past the end
@@ -150,32 +151,67 @@ void test_switch_change_during_sequence_applies_next_press() {
     h.runUntil(2100);
     h.in.btn[0] = true;
     h.runUntil(2200);
-    TEST_ASSERT_EQUAL_size_t(5, h.sink.calls.size());
+    TEST_ASSERT_EQUAL_size_t(6, h.sink.calls.size());
     expectCall(h.sink.calls[4], Op::Down, Key::K1, Mode::Single, 2100 + DEB);
+    expectCall(h.sink.calls[5], Op::Up, Key::K1, Mode::Single, 2100 + DEB + HOLD);
 }
 
-// FR-21: switch ON while a single-mode key is held releases it; no sequence until the
-// button has been released and pressed again.
-void test_switch_on_while_single_held() {
+// FR-21, D21: switch ON during a single tap lets it finish as a single tap; the held press
+// never starts a double tap; the next press does.
+void test_switch_on_during_single_tap_finishes() {
     Harness h;
     h.rnd.push(rawForGap(GAP));
     h.runUntil(100);
     h.in.btn[0] = true;  // single key-down at 125
-    h.runUntil(200);
-    h.in.sw[0] = true;  // debounced ON at 225
+    h.runUntil(110);
+    h.in.sw[0] = true;  // debounced ON at 135, inside the tap
     h.runUntil(1000);
     TEST_ASSERT_EQUAL_size_t(2, h.sink.calls.size());
     expectCall(h.sink.calls[0], Op::Down, Key::K1, Mode::Single, 125);
-    expectCall(h.sink.calls[1], Op::Up, Key::K1, Mode::Single, 200 + DEB);
+    expectCall(h.sink.calls[1], Op::Up, Key::K1, Mode::Single, 125 + HOLD);
     h.in.btn[0] = false;
     h.runUntil(1100);
-    TEST_ASSERT_EQUAL_size_t(2, h.sink.calls.size());
     h.in.btn[0] = true;
-    h.runUntil(1200);
-    h.in.btn[0] = false;
     h.runUntil(2000);
     TEST_ASSERT_EQUAL_size_t(6, h.sink.calls.size());
     expectSequence(h.sink.calls, 2, Key::K1, 1100 + DEB, GAP);
+}
+
+// FR-21, FR-37: switch ON while a single tap is deferred keeps it single.
+void test_switch_on_during_deferred_single_tap_keeps_single() {
+    Harness h;
+    h.runUntil(100);
+    h.in.btn[0] = true;   // tap 125 / 150
+    h.runUntil(126);
+    h.in.btn[0] = false;  // confirmed 151
+    h.runUntil(152);
+    h.in.btn[0] = true;   // confirmed 177: deferred to 150 + REPEAT = 200
+    h.runUntil(160);
+    h.in.sw[0] = true;    // debounced ON at 185, inside the deferral
+    h.runUntil(1000);     // button still held
+    TEST_ASSERT_EQUAL_size_t(4, h.sink.calls.size());
+    expectCall(h.sink.calls[2], Op::Down, Key::K1, Mode::Single, 150 + REPEAT);
+    expectCall(h.sink.calls[3], Op::Up, Key::K1, Mode::Single, 150 + REPEAT + HOLD);
+}
+
+// FR-21 (mirrors AT-10): switch ON while the button is still held after its single tap: no
+// double tap for that press; the next press is a double tap.
+void test_switch_on_while_held_after_single_tap() {
+    Harness h;
+    h.rnd.push(rawForGap(GAP));
+    h.runUntil(100);
+    h.in.btn[0] = true;  // tap 125 / 150
+    h.runUntil(200);
+    h.in.sw[0] = true;  // debounced ON at 225, button held
+    h.runUntil(2000);
+    TEST_ASSERT_EQUAL_size_t(2, h.sink.calls.size());
+    expectCall(h.sink.calls[1], Op::Up, Key::K1, Mode::Single, 125 + HOLD);
+    h.in.btn[0] = false;
+    h.runUntil(2100);
+    h.in.btn[0] = true;
+    h.runUntil(3000);
+    TEST_ASSERT_EQUAL_size_t(6, h.sink.calls.size());
+    expectSequence(h.sink.calls, 2, Key::K1, 2100 + DEB, GAP);
 }
 
 // The mode is the debounced switch state at the confirmed press edge.
@@ -191,7 +227,7 @@ void test_mode_sampled_at_confirmed_press_edge() {
         TEST_ASSERT_EQUAL_size_t(4, h.sink.calls.size());
         expectSequence(h.sink.calls, 0, Key::K1, 125, GAP);
     }
-    {  // switch confirmed 1 ms after the press edge -> single, then FR-21 releases it
+    {  // switch confirmed 1 ms after the press edge -> one single tap (FR-21, D21)
         Harness h;
         h.runUntil(100);
         h.in.btn[0] = true;  // confirmed at 125
@@ -200,7 +236,7 @@ void test_mode_sampled_at_confirmed_press_edge() {
         h.runUntil(1000);
         TEST_ASSERT_EQUAL_size_t(2, h.sink.calls.size());
         expectCall(h.sink.calls[0], Op::Down, Key::K1, Mode::Single, 125);
-        expectCall(h.sink.calls[1], Op::Up, Key::K1, Mode::Single, 126);
+        expectCall(h.sink.calls[1], Op::Up, Key::K1, Mode::Single, 125 + HOLD);
     }
     {  // both confirmed on the same tick: the switch is processed first -> double
         Harness h;
@@ -340,15 +376,35 @@ void test_other_key_not_deferred() {
     expectSequence(k2, 0, Key::K2, e + 10, GAP);
 }
 
-// D19: single mode is not affected.
-void test_single_mode_not_deferred() {
+// FR-22, FR-37, D21: a single tap right after a double tap waits for the repeat gap too.
+void test_single_after_double_is_deferred() {
     Harness h;
     const Ms e = firstSequence(h);
     h.in.sw[0] = false;  // raw at 130, confirmed 155, during the sequence (FR-35)
     pressConfirmedAt(h, e + 10);
     h.runUntil(2000);
-    TEST_ASSERT_EQUAL_size_t(5, h.sink.calls.size());
-    expectCall(h.sink.calls[4], Op::Down, Key::K1, Mode::Single, e + 10);
+    TEST_ASSERT_EQUAL_size_t(6, h.sink.calls.size());
+    expectCall(h.sink.calls[4], Op::Down, Key::K1, Mode::Single, e + REPEAT);
+    expectCall(h.sink.calls[5], Op::Up, Key::K1, Mode::Single, e + REPEAT + HOLD);
+}
+
+// FR-22, FR-37, D21: a double tap right after a single tap waits for the repeat gap.
+void test_double_after_single_is_deferred() {
+    Harness h;
+    h.rnd.push(rawForGap(GAP));
+    h.runUntil(100);
+    h.in.btn[0] = true;   // single tap 125 / 150
+    h.runUntil(126);
+    h.in.btn[0] = false;  // confirmed 151
+    h.runUntil(130);
+    h.in.sw[0] = true;    // confirmed 155
+    h.runUntil(152);
+    h.in.btn[0] = true;   // confirmed 177 in double mode: deferred to 200
+    h.runUntil(2000);
+    TEST_ASSERT_EQUAL_size_t(6, h.sink.calls.size());
+    expectCall(h.sink.calls[0], Op::Down, Key::K1, Mode::Single, 125);
+    expectCall(h.sink.calls[1], Op::Up, Key::K1, Mode::Single, 125 + HOLD);
+    expectSequence(h.sink.calls, 2, Key::K1, 125 + HOLD + REPEAT, GAP);
 }
 
 // After a button held past the sequence (WaitRelease), the next press is still held to REPEAT.
@@ -377,7 +433,9 @@ void run_double_tap_tests() {
     RUN_TEST(test_press_during_sequence_ignored_and_after_starts_new);
     RUN_TEST(test_other_key_independent);
     RUN_TEST(test_switch_change_during_sequence_applies_next_press);
-    RUN_TEST(test_switch_on_while_single_held);
+    RUN_TEST(test_switch_on_during_single_tap_finishes);
+    RUN_TEST(test_switch_on_during_deferred_single_tap_keeps_single);
+    RUN_TEST(test_switch_on_while_held_after_single_tap);
     RUN_TEST(test_mode_sampled_at_confirmed_press_edge);
     RUN_TEST(test_repeat_gap_matches_fr37);
     RUN_TEST(test_press_on_tap2_up_tick_is_deferred);
@@ -387,6 +445,7 @@ void run_double_tap_tests() {
     RUN_TEST(test_release_during_deferral_still_sends_two_taps);
     RUN_TEST(test_switch_off_during_deferral_keeps_double);
     RUN_TEST(test_other_key_not_deferred);
-    RUN_TEST(test_single_mode_not_deferred);
+    RUN_TEST(test_single_after_double_is_deferred);
+    RUN_TEST(test_double_after_single_is_deferred);
     RUN_TEST(test_press_after_wait_release_still_deferred);
 }

@@ -53,7 +53,8 @@ Outputs Keypad::tick(const Inputs& in, LinkState link) {
     for (int n = 0; n < 2; ++n) {
         if (swEdge[n] == Edge::None) continue;
         log_.switchChanged(static_cast<uint8_t>(n), sw_[n].stable());  // FR-60
-        if (sw_[n].stable()) ch_[n].onSwitchOn();                        // FR-21
+        // FR-21, D21: a switch change never affects a channel; the mode is read at the
+        // press edge.
     }
 
     // FR-31, FR-32: sequence deadlines, then this tick's button edges. The mode is the

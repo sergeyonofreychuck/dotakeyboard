@@ -10,10 +10,18 @@ void KeyChannel::onBoot(bool pressed) {
 }
 
 void KeyChannel::startSequence(Ms now) {
-    sink_.keyDown(key_, Mode::Double);  // FR-30: tap 1
+    sink_.keyDown(key_, seqMode_);  // FR-20 single tap / FR-30 tap 1
     t0_ = now;
-    gapMs_ = gap_.draw();  // FR-32: new draw for every sequence
+    // FR-32: a new draw for every double tap; a single tap draws nothing (D21).
+    if (seqMode_ == Mode::Double) gapMs_ = gap_.draw();
     state_ = State::Tap1Down;
+}
+
+void KeyChannel::endSequence(Ms now) {
+    lastUp_ = now;  // FR-37, D21: the next sequence of either mode waits from here
+    hasLastUp_ = true;
+    // FR-20, FR-33, FR-35: a button still held after the sequence sends nothing more.
+    state_ = buttonDown_ ? State::WaitRelease : State::Idle;
 }
 
 void KeyChannel::poll(Ms now) {
@@ -21,13 +29,17 @@ void KeyChannel::poll(Ms now) {
     const bool repeatGapOver = static_cast<Ms>(now - lastUp_) >= repeatGap_;
     switch (state_) {
         case State::Deferred:
-            // FR-37, D19: tap 1 goes down once the key has been up for repeatGap_.
+            // FR-37, FR-22, D19, D21: tap 1 goes down once the key has been up for repeatGap_.
             if (repeatGapOver) startSequence(now);
             break;
         case State::Tap1Down:
-            if (elapsed >= tapHold_) {  // FR-31: tap 1 held TAP_HOLD_MS
-                sink_.keyUp(key_, Mode::Double);
-                state_ = State::Gap;
+            if (elapsed >= tapHold_) {  // FR-31: the tap is held TAP_HOLD_MS (FR-20: also single)
+                sink_.keyUp(key_, seqMode_);
+                if (seqMode_ == Mode::Single) {
+                    endSequence(now);  // FR-20, D21: one tap per press
+                } else {
+                    state_ = State::Gap;
+                }
             }
             break;
         case State::Gap:
@@ -39,10 +51,7 @@ void KeyChannel::poll(Ms now) {
         case State::Tap2Down:
             if (elapsed >= gapMs_ + tapHold_) {  // FR-31: tap 2 held TAP_HOLD_MS
                 sink_.keyUp(key_, Mode::Double);
-                lastUp_ = now;  // FR-37: the next sequence waits from here
-                hasLastUp_ = true;
-                // FR-33, FR-35: a button still held after the sequence sends nothing more.
-                state_ = buttonDown_ ? State::WaitRelease : State::Idle;
+                endSequence(now);
             }
             break;
         default:
@@ -57,49 +66,32 @@ void KeyChannel::step(Edge e, Mode mode, Ms now) {
     if (e == Edge::None) return;
     buttonDown_ = (e == Edge::Pressed);
 
-    // FR-33, FR-34, FR-35: during a sequence, edges only update buttonDown; a repeated
-    // press is ignored, not queued.
+    // FR-20, FR-22, FR-33, FR-34, FR-35: during a sequence (single or double, deferred or
+    // running), edges only update buttonDown; a repeated press is ignored, not queued.
     if (inSequence()) return;
 
     switch (state_) {
         case State::Idle:
             if (e != Edge::Pressed) break;
-            if (mode == Mode::Single) {
-                sink_.keyDown(key_, Mode::Single);  // FR-20
-                state_ = State::SingleHeld;
-            } else if (hasLastUp_ && static_cast<Ms>(now - lastUp_) < repeatGap_) {
-                // FR-37, D19: too soon after the previous sequence; deferred, not dropped.
-                // The mode (Double) is fixed here (FR-35).
+            seqMode_ = mode;  // FR-21, FR-35: fixed for the whole sequence
+            if (hasLastUp_ && static_cast<Ms>(now - lastUp_) < repeatGap_) {
+                // FR-37, FR-22, D19, D21: too soon after the previous sequence, in either
+                // mode; deferred, not dropped.
                 state_ = State::Deferred;
             } else {
                 startSequence(now);
             }
             break;
-        case State::SingleHeld:
-            if (e == Edge::Released) {
-                sink_.keyUp(key_, Mode::Single);  // FR-20
-                state_ = State::Idle;
-            }
-            break;
         case State::WaitRelease:
-            if (e == Edge::Released) state_ = State::Idle;  // FR-08, FR-21, FR-33
+            if (e == Edge::Released) state_ = State::Idle;  // FR-08, FR-20, FR-33
             break;
         default:
             break;
     }
 }
 
-void KeyChannel::onSwitchOn() {
-    // FR-21: switching to double-tap while a single-mode key is held releases it; nothing
-    // more until the button has been released and pressed again.
-    if (state_ == State::SingleHeld) {
-        sink_.keyUp(key_, Mode::Single);
-        state_ = State::WaitRelease;
-    }
-}
-
 void KeyChannel::cancel() {
-    // FR-07, FR-36: a running sequence or held key is abandoned without further calls.
+    // FR-07, FR-22, FR-36: a running or deferred sequence is abandoned without further calls.
     state_ = buttonDown_ ? State::WaitRelease : State::Idle;
 }
 

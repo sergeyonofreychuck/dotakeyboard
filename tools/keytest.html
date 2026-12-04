@@ -63,7 +63,9 @@
 <h1>DotaKeypad key timing test</h1>
 <p class="lead">Press the keypad keys <b>1</b> and <b>2</b> with this page focused. Nothing is typed;
   every key-down and key-up is timed here. Pass hints: gaps between key-downs of the same key in
-  [60, 115] ms, holds within 25 ± 15 ms. On Windows these hints are not meaningful after an idle
+  [60, 115] ms, holds within 25 ± 15 ms. In single mode (switch OFF) every press gives one
+  key-down and one key-up with a hold of 25 ± 15 ms, and no autorepeat however long the button is
+  held (FR-20, D21). On Windows these hints are not meaningful after an idle
   pause: the first tap can arrive late (known limitation KL1).</p>
 
 <div class="bar">

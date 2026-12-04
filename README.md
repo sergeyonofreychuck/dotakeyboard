@@ -1,8 +1,9 @@
 # DotaKeypad
 
 A two-key Bluetooth Low Energy keyboard built on an ESP32. Button 1 types `1`, button 2 types `2`.
-Each button has a toggle switch that turns on **double-tap mode**: one press sends two taps of the
-key, with a random 75–100 ms pause between them.
+With its toggle switch OFF, a button works like a pedal: one press sends one tap of its key, however
+long you hold it. With the switch ON, the button is in **double-tap mode**: one press sends two
+taps of the key, with a random 75–100 ms pause between them.
 
 The device pairs with Windows 10/11 and Linux as a standard BLE keyboard, with no drivers. It is
 powered over USB-C and runs at full speed all the time: no sleep and no power saving of any kind.
@@ -10,9 +11,12 @@ powered over USB-C and runs at full speed all the time: no sleep and no power sa
 ## Capabilities
 
 - **Two keys**: the top-row digit keys `1` and `2` (HID usages 0x1E and 0x1F, no modifiers). They
-  work independently, so you can hold one while the other runs a double tap.
-- **Single mode** (switch OFF): the key follows the button. It goes down when you press and up when
-  you release, and the host's own autorepeat applies while you hold it.
+  work independently, so you can press one while the other is still sending its taps.
+- **Single mode** (switch OFF), like a pedal: pressing the button sends one tap at once. The key
+  goes down when the press is confirmed and up 25 ms later, without waiting for you to release the
+  button. Holding or releasing the button changes nothing, so there is no autorepeat: holding it
+  for 10 seconds still types one `1`. Two taps of the same button are at least 50 ms apart (see
+  below); if you press again sooner, the press isn't lost, its tap just waits.
 - **Double-tap mode** (switch ON): pressing the button sends tap 1, a random pause, then tap 2,
   without waiting for you to release it.
   - Each tap holds the key for 25 ms, and the key is up for at least 50 ms between the two taps.
@@ -20,9 +24,10 @@ powered over USB-C and runs at full speed all the time: no sleep and no power sa
     from 75 to 100, drawn from the ESP32 hardware random number generator for every press.
   - Holding the button does not repeat. Pressing the same button again while its two taps are still
     running is ignored.
-  - Two double taps of the same button are always at least 50 ms apart: from tap 2's key-up to the
-    next tap 1's key-down. If you press again sooner, the press isn't lost; its double tap starts
-    as soon as the 50 ms have passed. Without this, a key-up and the next key-down could reach the
+  - Two taps or double taps of the same button, in either mode, are always at least 50 ms apart:
+    from the last key-up of one to the first key-down of the next. If you press again sooner, the
+    press isn't lost; its double tap starts as soon as the 50 ms have passed. The same rule
+    applies to single taps. Without this, a key-up and the next key-down could reach the
     computer together, and some programs (games that read the keyboard once per frame, or that
     treat a quick release and press as autorepeat) would merge two taps into one.
 - **Mode LEDs**: one LED per key, lit while that key's switch is in double-tap mode. They work
@@ -231,9 +236,9 @@ again; nothing can be changed while the device is running.
 |---|---|---|
 | `PIN_*` | see [Wiring](#wiring) | GPIO for each button, switch and LED |
 | `DEBOUNCE_MS` | 25 | An input must be stable this long before a change counts |
-| `TAP_HOLD_MS` | 25 | How long each tap of a double tap holds the key |
+| `TAP_HOLD_MS` | 25 | How long each tap holds the key, in both modes |
 | `DOUBLE_GAP_MIN_MS`, `DOUBLE_GAP_MAX_MS` | 75, 100 | Range of the random time from tap 1 to tap 2 (key-down to key-down) |
-| `DOUBLE_REPEAT_GAP_MS` | 50 | Minimum time the key stays up between two double taps of the same button |
+| `DOUBLE_REPEAT_GAP_MS` | 50 | Minimum time the key stays up between two taps or double taps of the same button, in either mode |
 | `PAIRING_RESET_HOLD_MS` | 3000 | How long both buttons must be held at startup to erase pairings |
 | `STATUS_FAST_HALF_MS`, `STATUS_SLOW_HALF_MS` | 125, 500 | Status LED blink timing |
 | `DEVICE_NAME`, `MANUFACTURER` | `DotaKeypad`, `DIY` | Bluetooth name (at most 29 characters) and manufacturer |
