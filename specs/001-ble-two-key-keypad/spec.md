@@ -85,7 +85,7 @@ timing tool (AT-06 to AT-12).
    appears, with no autorepeat (AT-07).
 3. **Given** switch 1 ON, **When** the user presses button 1 a second time while the double
    tap of the first press is still running (the log shows the second press before tap 2's
-   key-up; the double tap ends 75–125 ms after the first press), **Then** exactly `11` appears
+   key-up; the double tap ends 75–125 ms after the first press is confirmed), **Then** exactly `11` appears
    for that pair of presses: the second press is ignored, not queued (AT-08).
 4. **Given** switch 2 OFF and switch 1 ON, **When** the user holds button 2 and presses
    button 1 while `2` is repeating, **Then** a pair of `1` appears among the `2`s and no key
@@ -94,7 +94,8 @@ timing tool (AT-06 to AT-12).
    ON, **Then** the repeat stops at once and mode LED 1 turns on (AT-10).
 6. **Given** switch 1 ON, **When** the user presses and holds button 1 and turns switch 1 OFF
    within 100 ms, keeping the button held for 2 s, **Then** exactly `11` appears, with no
-   autorepeat (AT-11).
+   autorepeat (AT-11). The switch may turn OFF after the 75–125 ms double tap has ended; the
+   case of the switch turning OFF while it runs is covered by the unit tests (D18).
 7. **Given** the computer's Bluetooth is off, **When** the user toggles both switches several
    times and resets the keypad with each switch in each position, **Then** each mode LED
    follows its switch within 50 ms every time, and the keypad does not crash (AT-12).
@@ -104,8 +105,9 @@ timing tool (AT-06 to AT-12).
 ### User Story 3 - Always connected, always responsive (Priority: P2)
 
 The user expects the keypad to behave like a wired keyboard: it reconnects by itself after a
-power cut or a Bluetooth drop, never leaves a key stuck down, and the first press after a long
-pause is as fast and as accurately timed as any other press. It works at 5 m through one
+power cut or a Bluetooth drop, never leaves a key stuck down, and the keypad sends the first
+press after a long pause as fast and as accurately timed as any other press (on Windows the
+computer may still receive tap 1 late, known limitation KL1). It works at 5 m through one
 interior wall and stays stable for a full 8-hour session.
 
 **Why this priority**: The keypad is usable without this (P1/P2 work at the desk), but
@@ -215,7 +217,8 @@ AT-19, AT-21), but it does not change what the end user experiences.
 - **Host refuses the fast link parameters**: the keypad asks again at most 3 times per
   connection, then accepts what the host grants and logs it (FR-09).
 - **Long idle**: no slowdown of the link; the first press after any idle period is neither
-  lost nor mistimed (NFR-04).
+  lost nor mistimed by the keypad (NFR-04). On Windows the computer may receive its tap 1 late
+  (KL1).
 - **Power bank that switches off at low load**: host-side issue, not a firmware defect
   (requirements §2.2).
 - **Windows caches the keyboard description**: after a change to the device name or key
