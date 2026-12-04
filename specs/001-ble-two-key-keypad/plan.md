@@ -9,13 +9,17 @@
 [Amendment D18](#amendment-d18-design-impact). Amended again 2026-12-04 to `requirements.md`
 v1.8 (D19: at least 50 ms key-up between two double taps, FR-37); see
 [Amendment D19](#amendment-d19-design-impact). Amended again 2026-12-04 to `requirements.md`
-v1.9 (D20: gap 75–100 ms); see [Amendment D20](#amendment-d20-design-impact).
+v1.9 (D20: gap 75–100 ms); see [Amendment D20](#amendment-d20-design-impact). Amended again
+2026-12-05 to `requirements.md` v1.10 (D21: single mode sends one tap per press, like a pedal;
+new FR-22) and constitution v1.1.0 (Principle V: one press gives one tap however long it is
+held); see [Amendment D21](#amendment-d21-design-impact).
 
 ## Summary
 
 Firmware for an ESP32 (ESP-WROOM-32) two-key BLE HID keyboard. The keys type `1` and `2`.
 Each key has a switchable double-tap mode: one press sends two taps with a uniformly random
-75–100 ms key-down-to-key-down gap and a 25 ms tap hold (D18, D20). There are mode LEDs and a Bluetooth status LED, and the
+75–100 ms key-down-to-key-down gap and a 25 ms tap hold (D18, D20). With the switch OFF, one
+press sends a single 25 ms tap, like a pedal (D21). There are mode LEDs and a Bluetooth status LED, and the
 device is USB-powered with every power-saving feature off.
 
 Technical approach:
@@ -132,6 +136,8 @@ alternatives: research R13.
   needs no special case: the press after the release is checked against `lastUp` the same
   way. `hasLastUp` is cleared once the gap has passed, so a `millis()` wrap after 49.7 days
   can never defer a press. Single mode and the other channel never look at `lastUp` (FR-11).
+  *Superseded by D21*: single taps now record and respect `lastUp` too; only the other
+  channel never looks at it.
 - **Ordering in one tick**: `poll()` runs before `step()` (unchanged), so a press confirmed on
   the tick of tap 2's key-up is deferred, never started on the same tick.
 - **Configuration**: `include/config.h` gets `DOUBLE_REPEAT_GAP_MS = 50` (`FR-37, D19`);
@@ -145,7 +151,7 @@ alternatives: research R13.
   on the same tick as tap 2's key-up and 20 ms after it; no deferral at ≥ 50 ms; extra presses
   during the deferral ignored; release during the deferral still gives two taps; switch OFF
   during the deferral keeps double-tap; link loss during the deferral emits only the
-  `releaseAll`; the other key and single mode are never delayed; after a `WaitRelease` the
+  `releaseAll`; the other key and single mode (single mode: superseded by D21) are never delayed; after a `WaitRelease` the
   next press is still held to 50 ms; `cfg::DOUBLE_REPEAT_GAP_MS == 50`.
 - **Docs**: README (double-tap description and configuration table); acceptance AT-22 added
   to acceptance-results.md.
@@ -167,6 +173,71 @@ complete, on-time sequence with a 30 ms key-up lost a tap on the host
 - **Host tool**: `tools/keytest.html` → `GAP_MIN = 60`, `GAP_MAX = 115`, lead text.
 - **README**: 75–100 ms gap, host range 60–115 ms, configuration table.
 - **Acceptance**: AT-06, AT-08, AT-15 and AT-22 run on the D20 build.
+
+## Amendment D21: design impact
+
+`requirements.md` v1.10 (D21, 2026-12-05) turns single mode into a pedal: a confirmed press
+sends one tap (key-down, `TAP_HOLD_MS` = 25 ms, key-up) at once; holding or releasing the
+button changes nothing. New FR-22 makes a single tap a sequence of one tap, so FR-34 (same
+button ignored while it runs or is deferred), FR-36 (link loss cancels it) and FR-37 (≥ 50 ms
+key-up between two sequences of the same button, in any combination of modes, early press
+deferred) apply to it. FR-21 is rewritten: the mode is read at the press; a switch change
+during a single tap lets it finish. Constitution v1.1.0, Principle V: a button held for 10 s
+gives one press/release. Design choice and alternatives: research R14.
+
+- **State machine** (data-model §2): `SingleHeld` is removed; a single-mode press runs through
+  the same states as a double tap. New field `seqMode`, the mode of the current press, fixed
+  at the press edge (FR-21, FR-35). In `Idle` a press in **either** mode goes to `Deferred` if
+  `hasLastUp` and `now − lastUp < DOUBLE_REPEAT_GAP_MS`, otherwise starts at once:
+  `keyDown(key, seqMode)`, `t0 = now`, and a gap draw **only** for a double tap (a single tap
+  consumes no random number). `Tap1Down` → `keyUp(key, seqMode)`; for a single tap this ends
+  the sequence (`lastUp = now`, `hasLastUp = true`, then `buttonDown ? WaitRelease : Idle`),
+  for a double tap it goes to `Gap` as before. `lastUp` becomes "the last key-up of any
+  sequence", so the 50 ms applies single→single, single→double and double→single.
+  `inSequence()` (edges only update `buttonDown`; switches are ignored) and `cancel()` are
+  unchanged and now cover single taps (FR-22, FR-34, FR-36).
+- **Switch handling**: `KeyChannel::onSwitchOn()` and its call in `Keypad::tick` are removed:
+  with `seqMode` fixed at the press there is nothing to do on a switch change (FR-21). Switch
+  edges are still logged (FR-60) and still drive the mode LEDs (FR-41). The order in one tick
+  (switches, then `poll()`, then `step()`) is unchanged, so a press confirmed on the same tick
+  as a switch edge still uses the new switch state.
+- **Configuration**: no new constant. `TAP_HOLD_MS` now also sets the single-tap hold
+  (comment `FR-31, FR-20, D21`); `DOUBLE_REPEAT_GAP_MS` keeps its name and applies to both
+  modes (comment `FR-37, D19, D21`). `static_assert`s unchanged
+  ([config contract](contracts/config.md)).
+- **HID path and log**: unchanged code. A single tap posts `keyDown`/`keyUp` with
+  `Mode::Single`; the log shows `KEY 1 down mode=single tap=1` and `KEY 1 up mode=single
+  tap=1` 25 ms later, and nothing at the release ([serial log](contracts/serial-log.md)). The
+  queue sees at most 2 commands per single tap (data-model §8 sizing still holds). The NFR-01
+  `late` check applies from the emission tick, which covers a deferred single tap.
+- **Unit tests** (Constitution II, written first, red before the state-machine change):
+  - single mode: one press → down at the confirmed tick, up `TAP_HOLD_MS` later, nothing at
+    release; a 10 s hold gives exactly one down and one up (Constitution V); an early release
+    (5 ms debounce) changes nothing; the two keys tap independently (FR-11); a button held at
+    boot is still ignored until released (FR-08); bouncy presses still give 100 + 100 calls;
+  - FR-22/FR-37: single after single, single after double and double after single within
+    50 ms are deferred to `lastUp + 50`; switch ON during a deferred single tap keeps it
+    single; a press during a running single tap (5 ms debounce)
+    is ignored; a release during a deferred single tap still gives one tap;
+  - FR-21: switch ON during a single tap, and while the button stays held after it, gives no
+    double tap; the next press is a double tap; mode sampled at the confirmed press edge;
+  - FR-36: link loss during a single tap and during a deferred single tap → one
+    `releaseAll`, nothing more for that press;
+  - existing tests that encode the old mirror behaviour are rewritten:
+    `test_press_and_release_emit_down_and_up`, `test_two_keys_overlap`,
+    `test_button_held_at_boot_is_ignored_until_released` (single mode);
+    `test_other_key_independent`, `test_switch_change_during_sequence_applies_next_press`,
+    `test_switch_on_while_single_held`, `test_mode_sampled_at_confirmed_press_edge`,
+    `test_single_mode_not_deferred` (double tap); `test_loss_with_single_key_held` (link loss);
+    `test_no_key_events_until_pressed_again` (boot gesture: the new press now gives down and up).
+- **Host tool**: `tools/keytest.html` needs no logic change (it already reports holds and
+  marks autorepeat); its lead text describes single mode as one 25 ms tap per press.
+- **Docs**: README (single-mode description, configuration table comments);
+  acceptance-results.md (D21 note; AT-04, AT-05, AT-09, AT-10, AT-13, AT-14 reopened; new
+  AT-23 row); quickstart AT groups.
+- **Acceptance**: AT-04, AT-05, AT-09, AT-10, AT-13, AT-14 and new AT-23 run on the D21 build.
+  The open lost-tap issue OI-001 is left as is (user decision); if its hypothesis H1 (25 ms
+  hold too short) is confirmed, `TAP_HOLD_MS` changes for both modes.
 
 ## Constitution Check
 
@@ -204,6 +275,16 @@ exactly two taps, link loss still releases everything once). The 50 ms value is 
 **Re-check for D20 (2026-12-04): PASS.** requirements.md amended first (I); the gap test is
 updated before the constant (II); only a `config.h` value, the host tool thresholds and
 documents change (III–VII unaffected). No new Complexity Tracking entry.
+
+**Re-check for D21 (2026-12-05): PASS.** requirements.md (v1.10) and the constitution
+(v1.1.0) were amended first, and the spec carries FR-22 and AT-23 (I). The change is confined
+to `keypad_core` (`KeyChannel`, one call removed from `Keypad`), with the tests rewritten and
+seen failing before the state machine changes (II). The single tap reuses the tick-driven
+`Tap1Down` deadline and the `Deferred` wait; no blocking (III). No report is invented to keep
+the link busy (IV). Principle V as amended: one press gives exactly one key-down and one
+key-up however long the button is held, the core generates no repeats, the mode never changes
+mid-sequence, link loss still releases everything once. No new constant; the existing ones
+stay in `include/config.h` (VI). Log format unchanged (VII). No new Complexity Tracking entry.
 
 ### Implementation re-check (T056, 2026-12-03)
 
@@ -264,7 +345,7 @@ lib/
 │   ├── interfaces.h               # Clock, Random, HidSink, EventLog, Key, Mode, LinkState
 │   ├── debouncer.h/.cpp           # FR-50..FR-52
 │   ├── gap_source.h/.cpp          # FR-32 uniform draw, rejection sampling
-│   ├── key_channel.h/.cpp         # FR-20..FR-36 state machine
+│   ├── key_channel.h/.cpp         # FR-20..FR-37 state machine (single tap = 1-tap sequence, D21)
 │   ├── led_logic.h/.cpp           # FR-41..FR-43
 │   ├── boot_gesture.h/.cpp        # FR-08
 │   └── keypad.h/.cpp              # composes the above; tick(Inputs, LinkState) → Outputs
@@ -285,7 +366,7 @@ test/
     ├── test_main.cpp              # Unity runner; weak stubs for run_*_tests()
     ├── fakes.h                    # FakeClock, ScriptedRandom, SeededRandom, RecordingSink, RecordingLog
     ├── test_debouncer.cpp         # FR-51, FR-52
-    ├── test_single_mode.cpp       # FR-20, FR-11, FR-08 (held at boot)
+    ├── test_single_mode.cpp       # FR-20..FR-22, FR-11, FR-08 (held at boot), D21
     ├── test_double_tap.cpp        # FR-21, FR-30..FR-35
     ├── test_gap_source.cpp        # FR-32 range and distribution
     ├── test_leds.cpp              # FR-40..FR-43
@@ -324,5 +405,7 @@ NFR-12/FR-05 checks sit in one reviewable file. `[env:native]` compiles only
   updated; tasks in Phase 11.
 - Amendment D20 (2026-12-04): plan, research R8, data model, contracts and quickstart
   updated; tasks in Phase 12.
+- Amendment D21 (2026-12-05): plan, research R14, data model, contracts and quickstart
+  updated; tasks in Phase 13 (T090–T102).
 - Implementation: all code tasks done (T032 not needed after T030). Remaining: the MANUAL
   acceptance tasks T024, T034, T041, T042, T049, T051, T052, T057.

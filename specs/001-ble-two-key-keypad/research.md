@@ -327,6 +327,41 @@ heuristic (user choice: acceptable for the use case).
 `notify()` (its own log is off, R12) would also give an odd count. AT-22 compares the host's
 count with the device log, which separates the two causes.
 
+## R14. Single mode as a pedal (D21)
+
+**Requirement (2026-12-05, user)**: in single mode a press sends one tap, key press then key
+release, like a pedal, with the same timings as double-tap mode. Holding the button must not
+produce more: a button held for 10 s gives one press/release (constitution v1.1.0, V).
+
+**Decision**: model a single tap as a **sequence of one tap** in the existing `KeyChannel`
+state machine. The mode of the press (`seqMode`) is fixed at the press edge; the start goes
+through the same `Deferred` check (FR-37) and the same `Tap1Down` deadline (`TAP_HOLD_MS`) as
+tap 1 of a double tap; a single tap ends at its key-up and records `lastUp`. The 50 ms minimum
+key-up applies in both modes and across a mode change (user choice). `SingleHeld` and
+`onSwitchOn()` go away.
+
+**Why the 50 ms also matters in single mode**: before D21 the key-up between two single-mode
+presses was at least the release debounce (25 ms). With a tap the key goes up 25 ms after the
+confirmed press, while the button may still be down; the release and the next press then take
+two more debounce periods, so the next key-down can come about 25 ms after the tap's key-up,
+the same short key-up that D19 and D20 removed from double-tap mode. FR-37 lifts it to 50 ms
+without dropping presses.
+
+**Alternatives considered**:
+- *A separate single-tap state machine or a `SingleTap` state*: duplicates the hold deadline,
+  the deferral and the cancel logic that double taps already have, and the tests for them.
+- *Keep mirroring, with a minimum or maximum hold*: does not meet the requirement (a long
+  hold would still be a long key-down and start host autorepeat).
+- *Send the tap from the `hid` task* (down, timed up): timing outside the tested core;
+  rejected for the same reasons as in R13 (Constitution II, III).
+- *Apply only the hold, not the 50 ms gap*: offered to the user and rejected; timings are the
+  same as for double taps.
+
+**Remaining risk**: OI-001 (a tap of a correct double tap sometimes lost on Linux) is open; if
+its hypothesis H1 (25 ms hold too short after radio jitter) is confirmed, single taps are
+affected the same way and `TAP_HOLD_MS` changes for both modes. AT-23 compares the host count
+with the device log for fast single taps. Left as is for now (user decision).
+
 ## Spike plan (requirements §7.4, first task)
 
 | Step | Check | Pass |

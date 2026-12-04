@@ -1,31 +1,3 @@
-<!--
-Sync Impact Report
-==================
-Version change: 1.0.1 → 1.1.0
-Bump rationale: MINOR. Principle V's repeat rule is materially changed for requirements v1.10
-(D21): single mode no longer mirrors the button with host autorepeat; one press gives exactly
-one tap however long the button is held. No principle is removed or renamed.
-
-Modified principles:
-  - V. Fail-Safe Key Output (title unchanged): bullet "The firmware never generates key repeats
-    itself; autorepeat belongs to the host OS (FR-20)" → firmware MUST NOT generate repeats;
-    in single mode one press = one key-down + one key-up however long it is held (e.g. 10 s
-    hold = one press/release); the key is never down long enough for host autorepeat
-    (FR-20, FR-22, D21).
-
-Added sections: none
-Removed sections: none
-
-Dependent artifacts (read the constitution at runtime, not modified by this command):
-  - .specify/templates/plan-template.md, spec-template.md, tasks-template.md: no edit required.
-  - specs/001-ble-two-key-keypad/plan.md Constitution Check: re-check Principle V for D21 in
-    the next /speckit-plan run.
-
-Source: requirements.md v1.10 (2026-12-05, D21).
-
-Deferred TODOs: none. Remove this report before committing (as in earlier amendments).
--->
-
 # DotaKeypad Firmware Constitution
 
 ## Core Principles

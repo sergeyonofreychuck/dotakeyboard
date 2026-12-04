@@ -89,7 +89,8 @@ public:
 | Guarantee | Requirement |
 |---|---|
 | A debounced edge → the `HidSink` call happens in the same `tick()` | NFR-01 |
-| Behaviour follows the state table in [data-model.md §2](../data-model.md) | FR-20–FR-36 |
+| Behaviour follows the state table in [data-model.md §2](../data-model.md) | FR-20–FR-37 |
+| In single mode one press gives exactly one `keyDown`/`keyUp` pair with `Mode::Single`, `tapHold` apart, however long the button is held; switch changes never emit anything | FR-20, FR-21, FR-22, D21 |
 | `releaseAll()` is called exactly once per `Ready → !Ready` transition | FR-07, FR-36 |
 | `clearBonds()` is called at most once per boot, only after `pairingResetHold` with both buttons held from the first tick | FR-08 |
 | `Outputs.modeLed[n] == debounced sw[n]` in every `LinkState` | FR-41 |

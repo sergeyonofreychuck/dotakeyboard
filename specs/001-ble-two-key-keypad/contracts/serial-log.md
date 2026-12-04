@@ -34,6 +34,7 @@
 | TX on connection | `[     2392] I CONN tx=P9` | I (E if ≠ P9) |
 | Key event | `[    12345] I KEY 1 down mode=double tap=1 t0=12345` | I |
 | Key event | `[    12385] I KEY 1 up mode=double tap=1 t0=12385` | I |
+| Key event, single tap (D21) | `[    20025] I KEY 2 down mode=single tap=1 t0=20025`, then `[    20050] I KEY 2 up mode=single tap=1 t0=20050`; nothing at the release | I |
 | Key late (NFR-01) | `[    12353] W KEY 1 down late 8ms (library call 7900us)` | W |
 | Key dropped | `[     1000] I KEY 1 down dropped (not ready)` | I |
 | Release all | `[    90211] I KEY release_all reason=link_lost` | I |

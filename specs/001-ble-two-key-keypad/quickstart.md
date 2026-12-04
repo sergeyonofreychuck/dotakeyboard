@@ -50,7 +50,7 @@ monitor open. Full procedures and pass criteria: requirements §5. Order and gro
 
 | Group | Tests | Spec story |
 |---|---|---|
-| Pairing and single mode | AT-01 (Win), AT-02 (Linux), AT-04, AT-05, AT-14 | US1 |
+| Pairing and single mode | AT-01 (Win), AT-02 (Linux), AT-04, AT-05, AT-14, AT-23 (Linux) | US1 |
 | Double tap and LEDs | AT-06, AT-07, AT-08, AT-09, AT-10, AT-11, AT-12, AT-22 | US2 |
 | Link robustness | AT-03, AT-13, AT-15, AT-21, AT-17 | US3 |
 | Status LED and reset | AT-20, AT-16 | US4 |
@@ -58,6 +58,11 @@ monitor open. Full procedures and pass criteria: requirements §5. Order and gro
 | Soak | AT-18 (8 h) | US3 |
 
 Key evidence:
+- **AT-04 / AT-05 / AT-23** (D21, single mode): each press gives one `KEY n down mode=single`
+  line and one `KEY n up mode=single` line 25 ± 5 ms later, and nothing at the release, even
+  after a 2 s hold (no autorepeat on the host). AT-23 (Linux): after 20 s of fast presses the
+  character count equals the number of single taps in the log, and each `KEY 1 down` is
+  ≥ 50 ms after the previous `KEY 1 up`.
 - **AT-06** (D18, D20): binding, the serial log shows every gap in [75, 100] ms and every hold
   25 ± 5 ms. On Linux the keytest statistics for key `1` show 50 intervals in [60, 115],
   min < 85, max > 90, σ > 5, and holds 25 ± 15 ms (occasional outliers allowed, D15). On

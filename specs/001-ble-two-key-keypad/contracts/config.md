@@ -14,10 +14,10 @@ TX power and log level. Other files use these names, never literals.
 | `PIN_LED_STATUS` | 21 | GPIO | §2.3, FR-43 |
 | `PIN_LED_BOARD` | 2 | GPIO | §2.3, FR-43 |
 | `DEBOUNCE_MS` | 25 | ms | FR-51 |
-| `TAP_HOLD_MS` | 25 | ms | FR-31, D18 |
+| `TAP_HOLD_MS` | 25 | ms | FR-31, D18; also the single-tap hold (FR-20, D21) |
 | `DOUBLE_GAP_MIN_MS` | 75 | ms | FR-32, D20 |
 | `DOUBLE_GAP_MAX_MS` | 100 | ms | FR-32, D18 |
-| `DOUBLE_REPEAT_GAP_MS` | 50 | ms | FR-37, D19 (tap 2 key-up → next tap 1 key-down, same button) |
+| `DOUBLE_REPEAT_GAP_MS` | 50 | ms | FR-37, D19, D21 (last key-up of a sequence → first key-down of the next, same button, single or double; name kept) |
 | `PAIRING_RESET_HOLD_MS` | 3000 | ms | FR-08 |
 | `STATUS_FAST_HALF_MS` | 125 | ms | FR-43 (4 Hz) |
 | `STATUS_SLOW_HALF_MS` | 500 | ms | FR-43 (1 Hz) |
