@@ -1,4 +1,5 @@
-// Gap draw tests (NFR-08): FR-32 uniform integer in [DOUBLE_GAP_MIN_MS, DOUBLE_GAP_MAX_MS] (D17).
+// Gap draw tests (NFR-08): FR-32 uniform integer in [DOUBLE_GAP_MIN_MS, DOUBLE_GAP_MAX_MS] (D18);
+// FR-31 tap hold value (D18).
 #include <unity.h>
 
 #include <cmath>
@@ -18,24 +19,31 @@ namespace {
 
 constexpr Ms MIN = cfg::DOUBLE_GAP_MIN_MS;
 constexpr Ms MAX = cfg::DOUBLE_GAP_MAX_MS;
-constexpr uint64_t RANGE = MAX - MIN + 1;  // 151 for [100, 250] (D17)
+constexpr uint64_t RANGE = MAX - MIN + 1;  // 51 for [50, 100] (D18)
+// A raw value inside the range, so it maps without wrapping.
+constexpr uint32_t MID = static_cast<uint32_t>(RANGE / 2);
 // First rejected raw value: 2^32 - (2^32 mod range), computed in 64 bits.
 constexpr uint64_t LIMIT = (uint64_t{1} << 32) - ((uint64_t{1} << 32) % RANGE);
 
-// FR-32, D17: the configured limits are [100, 250] ms.
+// FR-32, D18: the configured limits are [50, 100] ms.
 void test_gap_limits_match_fr32() {
-    TEST_ASSERT_EQUAL_UINT32(100, cfg::DOUBLE_GAP_MIN_MS);
-    TEST_ASSERT_EQUAL_UINT32(250, cfg::DOUBLE_GAP_MAX_MS);
+    TEST_ASSERT_EQUAL_UINT32(50, cfg::DOUBLE_GAP_MIN_MS);
+    TEST_ASSERT_EQUAL_UINT32(100, cfg::DOUBLE_GAP_MAX_MS);
+}
+
+// FR-31, D18: each tap holds the key for 25 ms, leaving it up >= 25 ms between the taps.
+void test_tap_hold_matches_fr31() {
+    TEST_ASSERT_EQUAL_UINT32(25, cfg::TAP_HOLD_MS);
 }
 
 void test_values_map_into_range_and_both_ends_reachable() {
     ScriptedRandom r({0, static_cast<uint32_t>(RANGE - 1), static_cast<uint32_t>(RANGE),
-                      100, static_cast<uint32_t>(LIMIT - 1)});
+                      MID, static_cast<uint32_t>(LIMIT - 1)});
     GapSource g(r, MIN, MAX);
     TEST_ASSERT_EQUAL_UINT32(MIN, g.draw());        // 0 -> MIN
     TEST_ASSERT_EQUAL_UINT32(MAX, g.draw());        // RANGE - 1 -> MAX
     TEST_ASSERT_EQUAL_UINT32(MIN, g.draw());        // RANGE -> MIN (wraps)
-    TEST_ASSERT_EQUAL_UINT32(MIN + 100, g.draw());  // 100 -> MIN + 100
+    TEST_ASSERT_EQUAL_UINT32(MIN + MID, g.draw());  // MID -> MIN + MID
     Ms last = g.draw();                              // the largest accepted value
     TEST_ASSERT_TRUE(last >= MIN && last <= MAX);
 }
@@ -50,7 +58,7 @@ void test_rejected_tail_redraws() {
 }
 
 // Upper p = 0.001 critical value of chi-square with `dof` degrees of freedom
-// (Wilson-Hilferty, z = 3.090; ~209.3 for 150 dof, ~267.5 for 200 dof).
+// (Wilson-Hilferty, z = 3.090; ~86.7 for 50 dof, ~209.3 for 150 dof).
 double chi2Critical001(double dof) {
     const double a = 2.0 / (9.0 * dof);
     const double c = 1.0 - a + 3.090 * std::sqrt(a);
@@ -81,6 +89,7 @@ void test_distribution_is_uniform() {
 
 void run_gap_source_tests() {
     RUN_TEST(test_gap_limits_match_fr32);
+    RUN_TEST(test_tap_hold_matches_fr31);
     RUN_TEST(test_values_map_into_range_and_both_ends_reachable);
     RUN_TEST(test_rejected_tail_redraws);
     RUN_TEST(test_distribution_is_uniform);

@@ -10,8 +10,8 @@ using kp::Mode;
 
 namespace {
 
-// Starts a double-tap sequence on key 1 (confirmed at t = 125, gap GAP = 200) and runs to
-// `until`: tap 1 down 125, up 165; tap 2 down 325, up 365.
+// Starts a double-tap sequence on key 1 (confirmed at t = 125, gap GAP = 75, hold 25) and runs
+// to `until`: tap 1 down 125, up 150; tap 2 down 200, up 225.
 void startSequence(Harness& h, Ms until) {
     h.in.sw[0] = true;
     h.rnd.push(rawForGap(GAP));
@@ -47,7 +47,7 @@ void checkLossDuringSequence(Ms lossAt, std::size_t callsBeforeLoss) {
 }
 
 // FR-36: loss in Gap, Tap1Down and Tap2Down.
-void test_loss_during_gap() { checkLossDuringSequence(250, 2); }
+void test_loss_during_gap() { checkLossDuringSequence(175, 2); }
 void test_loss_during_tap1() { checkLossDuringSequence(140, 1); }
 void test_loss_during_tap2() { checkLossDuringSequence(125 + GAP + 15, 3); }
 
